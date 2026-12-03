@@ -166,22 +166,28 @@ export function mountBookForm(parent, id) {
     circleSelect.value = current && [...circleSelect.options].some((option) => option.value === current) ? current : "";
   }
 
-  function syncChecks() {
-    for (const input of authorBox.querySelectorAll("input[data-id]")) {
-      input.checked = state.authorIds.includes(input.dataset.id);
-    }
+  function circleAuthorIds() {
+    if (!state.circleId || state.circleId === "__new__") return [];
+    return store.getCircle(state.circleId)?.authorIds || [];
   }
 
   function paintAuthors() {
     authorBox.replaceChildren();
+    const visible = new Set([...circleAuthorIds(), ...state.authorIds]);
     const rows = [
       ...state.pending.map((pending) => ({ id: pending.tempId, label: `${pending.name}（新規）` })),
       ...[...store.authors]
+        .filter((author) => visible.has(author.id))
         .sort((a, b) => a.name.localeCompare(b.name, "ja"))
         .map((author) => ({ id: author.id, label: author.name })),
     ];
     if (!rows.length) {
-      authorBox.append(h("p", { class: "help", text: "作者がまだいません。下から追加できます。" }));
+      authorBox.append(h("p", {
+        class: "help",
+        text: state.circleId && state.circleId !== "__new__"
+          ? "このサークルの作者はまだいません。下から追加できます。"
+          : "サークルを選ぶと、そのサークルの作者が入ります。",
+      }));
       return;
     }
     for (const row of rows) {
@@ -310,10 +316,8 @@ export function mountBookForm(parent, id) {
   circleSelect.addEventListener("change", () => {
     state.circleId = circleSelect.value;
     newCircleWrap.hidden = circleSelect.value !== "__new__";
-    if (circleSelect.value && circleSelect.value !== "__new__" && !state.authorsTouched) {
-      state.authorIds = [...(store.getCircle(circleSelect.value)?.authorIds || [])];
-      syncChecks();
-    }
+    if (!state.authorsTouched) state.authorIds = [...circleAuthorIds()];
+    paintAuthors();
     setDirty(true);
   });
   form.addEventListener("submit", (event) => {

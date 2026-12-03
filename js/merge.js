@@ -1,28 +1,69 @@
-// 更新時刻が新しいレコードを残す。削除は墓標が更新より新しければ優先する。
+import { canonicalEvent, DEFAULT_EVENT, normalizeKnown } from "./events.js";
 
 function newer(left, right) {
   return String(left || "") >= String(right || "");
 }
 
-export function mergeRecords(local = [], remote = [], tombstones = [], type) {
-  const map = new Map();
+function pickWinner(local, remote) {
+  if (local && remote) return newer(local.updatedAt, remote.updatedAt) ? local : remote;
+  return local || remote || null;
+}
+
+function mergeEventMaps(base = {}, overlay = {}) {
+  const out = {};
+  for (const [key, value] of Object.entries(base || {})) {
+    if (value) out[key] = value;
+  }
+  for (const [key, value] of Object.entries(overlay || {})) {
+    if (!value) continue;
+    const previous = out[key];
+    if (!previous || newer(value.updatedAt, previous.updatedAt)) out[key] = value;
+  }
+  return out;
+}
+
+function eventsForMerge(circle) {
+  const events = { ...(circle?.events || {}) };
+  if (Object.keys(events).length) return events;
+  const space = circle?.space;
+  const comment = String(circle?.comment || "").trim();
+  const hasSpace = Boolean(space && space.status && space.status !== "unset");
+  if (!hasSpace && !comment) return {};
+  return {
+    [DEFAULT_EVENT]: {
+      comment,
+      space,
+      updatedAt: circle?.updatedAt || "",
+    },
+  };
+}
+
+export function mergeRecords(local = [], remote = [], tombstones = [], type, combine = null) {
+  const slots = new Map();
   for (const item of remote) {
-    if (item?.id) map.set(item.id, item);
+    if (item?.id) slots.set(item.id, { remote: item });
   }
   for (const item of local) {
     if (!item?.id) continue;
-    const previous = map.get(item.id);
-    if (!previous || newer(item.updatedAt, previous.updatedAt)) map.set(item.id, item);
+    const slot = slots.get(item.id) || {};
+    slot.local = item;
+    slots.set(item.id, slot);
   }
   const kept = [];
   for (const tomb of tombstones) {
     if (tomb?.type !== type || !tomb.id) continue;
-    const item = map.get(tomb.id);
-    if (item && String(item.updatedAt) > String(tomb.deletedAt)) continue;
-    map.delete(tomb.id);
+    const winner = pickWinner(slots.get(tomb.id)?.local, slots.get(tomb.id)?.remote);
+    if (winner && String(winner.updatedAt) > String(tomb.deletedAt)) continue;
+    slots.delete(tomb.id);
     kept.push({ type, id: tomb.id, deletedAt: tomb.deletedAt, driveFileId: tomb.driveFileId || null });
   }
-  return { records: [...map.values()], tombstones: kept };
+  const records = [];
+  for (const slot of slots.values()) {
+    const winner = pickWinner(slot.local, slot.remote);
+    if (!winner) continue;
+    records.push(combine && slot.local && slot.remote ? combine(slot.local, slot.remote, winner) : winner);
+  }
+  return { records, tombstones: kept };
 }
 
 export function mergePhotos(local = [], remote = [], tombstones = []) {
@@ -82,14 +123,22 @@ function photoMeta(item) {
 }
 
 export function mergePrefs(local, remote) {
-  const left = local || { eventName: "", updatedAt: "" };
-  const right = remote || { eventName: "", updatedAt: "" };
-  return newer(left.updatedAt, right.updatedAt) ? { ...left } : { ...right };
+  const left = local || { eventName: "", updatedAt: "", knownEvents: [] };
+  const right = remote || { eventName: "", updatedAt: "", knownEvents: [] };
+  const winner = newer(left.updatedAt, right.updatedAt) ? left : right;
+  return {
+    eventName: canonicalEvent(winner.eventName) || "",
+    updatedAt: winner.updatedAt || "",
+    knownEvents: normalizeKnown([...(left.knownEvents || []), ...(right.knownEvents || [])]),
+  };
 }
 
 export function mergeLibraries(local, remote) {
   const tombs = [...(local.tombstones || []), ...(remote.tombstones || [])];
-  const circles = mergeRecords(local.circles, remote.circles, tombs, "circles");
+  const circles = mergeRecords(local.circles, remote.circles, tombs, "circles", (localCircle, remoteCircle, winner) => ({
+    ...winner,
+    events: mergeEventMaps(eventsForMerge(remoteCircle), eventsForMerge(localCircle)),
+  }));
   const authors = mergeRecords(local.authors, remote.authors, tombs, "authors");
   const books = mergeRecords(local.books, remote.books, tombs, "books");
   const photos = mergePhotos(local.photos, remote.photos, tombs);
@@ -118,7 +167,7 @@ export function emptyLibrary() {
     books: [],
     photos: [],
     tombstones: [],
-    prefs: { eventName: "", updatedAt: "" },
+    prefs: { eventName: "", updatedAt: "", knownEvents: [] },
   };
 }
 

@@ -8,10 +8,8 @@ const REDIRECT_KEY = "comike-shelf-oauth";
 const REDIRECT_ERRORS = {
   redirect_uri_mismatch: "リダイレクトURIが一致しません。設定画面のURIを、Googleの認証情報にそのまま追加してください",
   access_denied: "ログインがキャンセルされました",
-  unsupported_response_type: "この画面でのログインは使えません。ポップアップで同期してください",
+  unsupported_response_type: "この画面でのログインは使えません。設定のリダイレクトURIを、Googleの認証情報に追加してください",
 };
-
-let cachedToken = null;
 
 export function pageOrigin() {
   return location.origin;
@@ -43,11 +41,6 @@ export function consumeRedirectHash() {
   }
   const token = params.get("access_token");
   if (!token) return null;
-  cachedToken = {
-    clientId: saved?.clientId || "",
-    token,
-    exp: Date.now() + Number(params.get("expires_in") || 3600) * 1000,
-  };
   return token;
 }
 
@@ -73,70 +66,6 @@ export function startRedirectLogin(clientId) {
 function assertClientId(clientId) {
   if (!String(clientId || "").trim().endsWith(".apps.googleusercontent.com")) {
     throw new Error("クライアントIDの形を確認してください。末尾は .apps.googleusercontent.com です");
-  }
-}
-
-function loadGis() {
-  if (window.google?.accounts?.oauth2) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Googleのログイン画面を読み込めませんでした。通信と、広告を消す拡張機能を確認してください"));
-    document.head.appendChild(script);
-  });
-}
-
-function requestToken(clientId, prompt) {
-  return new Promise((resolve, reject) => {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: SCOPE,
-      callback: (response) => {
-        if (!response || response.error) {
-          reject(new Error(response?.error || "ログインがキャンセルされました"));
-          return;
-        }
-        const granted = window.google.accounts.oauth2.hasGrantedAllScopes(response, SCOPE);
-        if (!granted) {
-          reject(new Error("Google Driveのファイルへのアクセスが許可されませんでした"));
-          return;
-        }
-        cachedToken = {
-          clientId,
-          token: response.access_token,
-          exp: Date.now() + Number(response.expires_in || 3600) * 1000,
-        };
-        resolve(response.access_token);
-      },
-      error_callback: (error) => {
-        if (error?.type === "popup_failed_to_open") {
-          reject(new Error("ログイン画面を開けませんでした。スマホでは「この画面で同期」を使い、設定に出ているリダイレクトURIを追加してください"));
-          return;
-        }
-        if (error?.type === "popup_closed") {
-          reject(new Error("ログイン画面が閉じられました"));
-          return;
-        }
-        reject(new Error("ログインに失敗しました"));
-      },
-    });
-    client.requestAccessToken({ prompt });
-  });
-}
-
-async function popupToken(clientId) {
-  assertClientId(clientId);
-  if (cachedToken && cachedToken.clientId === clientId && cachedToken.exp > Date.now() + 60_000) {
-    return cachedToken.token;
-  }
-  await loadGis();
-  try {
-    return await requestToken(clientId, "");
-  } catch (error) {
-    if (!/interaction_required|consent_required|login_required/.test(error.message || "")) throw error;
-    return requestToken(clientId, "consent");
   }
 }
 
@@ -280,10 +209,11 @@ async function deleteFile(token, fileId) {
   if (!response.ok) throw await readError(response);
 }
 
-export async function syncAll({ clientId, token, onProgress }) {
+export async function syncAll({ token, onProgress }) {
   if (!navigator.onLine) throw new Error("オフラインです。接続すると同期できます");
+  if (!token) throw new Error("Googleのログインがありません。もう一度同期してください");
   onProgress?.("Googleに接続しています");
-  const access = token || await popupToken(clientId);
+  const access = token;
   onProgress?.("Driveのフォルダを確認しています");
   const folderId = await ensureFolder(access, store.settings.folderId);
   const libraryFileId = await findLibrary(access, folderId, store.settings.libraryFileId);

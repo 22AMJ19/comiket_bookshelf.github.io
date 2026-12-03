@@ -2,6 +2,7 @@ import { mountAuthorDetail, mountAuthorList } from "../js/authors.js";
 import { mountBookDetail, mountBookForm, mountBookList } from "../js/books.js";
 import { mountCircleDetail, mountCircleForm, mountCircleList } from "../js/circles.js";
 import { setDirty } from "../js/router.js";
+import { mountSettings } from "../js/settings.js";
 import { store } from "../js/store.js";
 import { formatSpace } from "../js/space.js";
 
@@ -132,6 +133,11 @@ async function scenario() {
   const east = store.circles.find((circle) => circle.name === "テスト東サークル");
   expect("保存した配置", formatSpace(east.space), "1日目 東7 G25a");
   expect("保存したコメント", east.comment, "朝一で並ぶ");
+  await store.selectEvent("C110");
+  expect("別の回は未入力", formatSpace(store.getCircle(east.id).space), "未入力");
+  expect("元の回は残る", formatSpace(store.getCircle(east.id).events?.C109?.space), "1日目 東7 G25a");
+  await store.selectEvent("C109");
+  expect("C109に戻る", formatSpace(store.getCircle(east.id).space), "1日目 東7 G25a");
   const alice = store.authors.find((author) => author.name === "テスト作者");
   expect("作者のX", alice?.xUrl || "", "https://x.com/comic_alice");
 
@@ -212,9 +218,20 @@ async function scenario() {
   expect("コメント検索", [...document.querySelectorAll(".row-title")].map((node) => node.textContent), ["テスト東サークル"]);
 
   step("book");
+  await store.saveAuthor({ name: "テスト西だけの作者", xUrl: "", circleIds: [west.id] });
   show(mountBookForm);
+  if (document.querySelector("#book-authors input")) failures.push("サークル未選択なのに作者が表示されています");
   document.getElementById("book-title").value = "テスト本";
   const circleSelect = document.getElementById("book-circle");
+  circleSelect.value = east.id;
+  circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  const eastLabels = [...document.querySelectorAll("#book-authors .check span")].map((node) => node.textContent);
+  if (!eastLabels.some((text) => text.includes("テスト作者"))) failures.push("選んだサークルの作者が表示されていません");
+  if (eastLabels.some((text) => text.includes("テスト西だけの作者"))) failures.push("ほかのサークルの作者が表示されています");
+  circleSelect.value = west.id;
+  circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  const westLabels = [...document.querySelectorAll("#book-authors .check span")].map((node) => node.textContent);
+  if (!westLabels.some((text) => text.includes("テスト西だけの作者"))) failures.push("切り替えたサークルの作者が表示されていません");
   circleSelect.value = east.id;
   circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
   const checked = [...document.querySelectorAll("#book-authors input:checked")].map((node) => node.parentElement.textContent);
@@ -300,6 +317,14 @@ async function scenario() {
   includes("本の一覧", "テスト本");
   show(mountCircleList);
   clickSort("何日目");
+  expect("一覧の初期回", document.getElementById("event-switch")?.value || "", "C109");
+  show(mountSettings);
+  if ([...document.querySelectorAll("button")].some((node) => node.textContent.includes("ポップアップ"))) {
+    failures.push("ポップアップで同期が残っています");
+  }
+  if (![...document.querySelectorAll("button")].some((node) => node.textContent === "この画面で同期")) {
+    failures.push("この画面で同期がありません");
+  }
 }
 
 const params = new URLSearchParams(location.search);

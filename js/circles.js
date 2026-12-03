@@ -13,7 +13,7 @@ import {
   spaceTone,
 } from "./space.js";
 import { normalizeUrl, uid } from "./util.js";
-import { bookGrid, coverNode, externalLink, field, pageHead } from "./widgets.js";
+import { bookGrid, coverNode, eventSwitcher, externalLink, field, pageHead } from "./widgets.js";
 
 const PREF_KEY = "comike-shelf-circles";
 
@@ -89,7 +89,7 @@ export function mountCircleList(parent) {
     if (!store.circles.length) {
       list.append(h("div", { class: "empty-block" }, [
         h("p", { text: "サークルがまだありません。" }),
-        h("p", { class: "help", text: "作者と、次のコミケの配置・コメントを登録できます。" }),
+        h("p", { class: "help", text: "作者と、表示中の回の配置・コメントを登録できます。" }),
       ]));
       return;
     }
@@ -132,7 +132,8 @@ export function mountCircleList(parent) {
   });
   parent.append(
     pageHead("サークル", h("a", { class: "btn", href: "#/circles/new", text: "サークルを追加" })),
-    h("p", { class: "help", text: "一覧には、そのサークルの本の写真を1枚出します。並びは次のコミケの配置です。" }),
+    eventSwitcher(),
+    h("p", { class: "help", text: "一覧には、そのサークルの本の写真を1枚出します。並びと配置は、上で選んだ回のものです。" }),
     sortBar,
     h("div", { class: "toolbar" }, [
       h("label", { class: "field grow", }, [
@@ -160,7 +161,8 @@ export function mountCircleDetail(parent, id) {
   const authors = (circle.authorIds || []).map((authorId) => store.getAuthor(authorId)).filter(Boolean);
   parent.append(
     pageHead(circle.name, h("a", { class: "btn secondary", href: `#/circles/${circle.id}/edit`, text: "編集" })),
-    h("p", { class: "kicker", text: store.settings.eventName?.trim() ? `${store.settings.eventName.trim()}の配置` : "次のコミケの配置" }),
+    eventSwitcher(),
+    h("p", { class: "kicker", text: `${store.selectedEvent()}の配置` }),
     spaceHero(circle.space),
     circle.comment ? h("blockquote", { class: "comment-block", text: circle.comment }) : null,
     h("h2", { text: "作者" }),
@@ -453,6 +455,7 @@ export function mountCircleForm(parent, id) {
         comment: comment.value,
         authorIds,
         space: readSpace(),
+        placement: true,
       });
       setDirty(false);
       toast("保存しました");
@@ -498,11 +501,12 @@ export function mountCircleForm(parent, id) {
   const status = circle?.space?.status || "unset";
   form.append(
     pageHead(circle ? "サークルを編集" : "サークルを追加"),
+    eventSwitcher(),
     field("サークル名", nameInput),
     dupNote,
-    field("次のコミケに向けたコメント", comment, "サークル一覧に表示します。"),
+    field(`${store.selectedEvent()}に向けたコメント`, comment, "この回のサークル一覧に表示します。"),
     h("fieldset", { class: "space-box" }, [
-      h("legend", { text: "次のコミケの配置" }),
+      h("legend", { text: `${store.selectedEvent()}の配置` }),
       field("ウェブカタログの表記", raw, "例: 1日目(火)東7Ｇ25a"),
       h("button", {
         type: "button",

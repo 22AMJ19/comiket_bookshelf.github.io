@@ -74,7 +74,7 @@ export function mountAuthorDetail(parent, id) {
     circles.length
       ? h("ul", { class: "people" }, circles.map((circle) => h("li", {}, [
         h("a", { href: `#/circles/${circle.id}`, text: circle.name }),
-        h("span", { class: "muted", text: formatSpace(circle.space) }),
+        h("span", { class: "muted", text: `${store.selectedEvent()} ${formatSpace(circle.space)}` }),
       ])))
       : h("p", { class: "empty", text: "サークルはまだ関連づいていません" }),
     h("div", { class: "page-head" }, [

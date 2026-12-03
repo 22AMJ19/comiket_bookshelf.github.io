@@ -1,6 +1,66 @@
-import { h } from "./dom.js";
+import { ask, h, toast } from "./dom.js";
+import { isDirty, setDirty } from "./router.js";
 import { store } from "./store.js";
 import { safeHttpUrl, xLabel } from "./util.js";
+
+export function eventSwitcher() {
+  const current = store.selectedEvent();
+  const select = h("select", { id: "event-switch", "aria-label": "表示するコミケ" });
+  for (const name of store.eventNames()) {
+    select.append(h("option", { value: name, text: name }));
+  }
+  select.value = current;
+  const add = h("input", {
+    id: "event-add",
+    placeholder: "C110",
+    maxlength: "20",
+    autocomplete: "off",
+    autocapitalize: "off",
+    spellcheck: "false",
+    "aria-label": "追加するコミケ",
+  });
+
+  async function changeTo(name) {
+    const next = String(name || "").trim();
+    if (!next || next === store.selectedEvent()) {
+      select.value = store.selectedEvent();
+      return;
+    }
+    if (isDirty()) {
+      const ok = await ask("保存していない入力があります。切り替えると、この画面の入力は破棄されます。", "切り替える");
+      if (!ok) {
+        select.value = store.selectedEvent();
+        return;
+      }
+      setDirty(false);
+    }
+    try {
+      await store.selectEvent(next);
+      document.dispatchEvent(new CustomEvent("app-render"));
+    } catch (error) {
+      select.value = store.selectedEvent();
+      toast(error.message || "切り替えられませんでした");
+    }
+  }
+
+  select.addEventListener("change", () => changeTo(select.value));
+  return h("div", { class: "event-switch" }, [
+    h("label", { class: "field" }, [
+      h("span", { text: "表示するコミケ" }),
+      select,
+    ]),
+    h("label", { class: "field" }, [
+      h("span", { text: "別の回を追加" }),
+      add,
+    ]),
+    h("button", {
+      type: "button",
+      class: "btn secondary",
+      text: "追加して表示",
+      onclick: () => changeTo(add.value),
+    }),
+  ]);
+}
 
 export function field(label, control, help) {
   return h("label", { class: "field" }, [

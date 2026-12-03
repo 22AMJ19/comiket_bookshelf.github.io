@@ -1,4 +1,4 @@
-const CACHE = "comike-shelf-v1";
+const CACHE = "comike-shelf-v2";
 const FILES = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const FILES = [
   "./js/crop.js",
   "./js/db.js",
   "./js/dom.js",
+  "./js/events.js",
   "./js/merge.js",
   "./js/router.js",
   "./js/settings.js",

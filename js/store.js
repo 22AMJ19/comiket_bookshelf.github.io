@@ -1,4 +1,5 @@
 import { getAll, getOne, metaGet, metaSet, openDB, transactionDone } from "./db.js";
+import { canonicalEvent, chosenEvent, DEFAULT_EVENT, listEvents, normalizeKnown } from "./events.js";
 import { emptyLibrary, isLibrary, mergeLibraries } from "./merge.js";
 import { emptySpace, HALLS } from "./space.js";
 import { normalizeUrl, now, uid } from "./util.js";
@@ -23,6 +24,7 @@ function defaultSettings() {
     lastOnlineAt: null,
     eventName: "",
     eventNameUpdatedAt: "",
+    knownEvents: [],
   };
 }
 
@@ -66,6 +68,98 @@ function normalizeSpace(space) {
 
 function byUpdatedDesc(a, b) {
   return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+}
+
+function cloneEvents(events) {
+  const out = {};
+  if (!events || typeof events !== "object") return out;
+  for (const [key, value] of Object.entries(events)) {
+    const name = canonicalEvent(key);
+    if (!name || !value || typeof value !== "object") continue;
+    const slot = {
+      comment: String(value.comment || "").trim(),
+      space: normalizeSpace(value.space),
+      updatedAt: value.updatedAt || "",
+    };
+    const previous = out[name];
+    if (!previous || String(slot.updatedAt) >= String(previous.updatedAt)) out[name] = slot;
+  }
+  return out;
+}
+
+function legacyPlacement(circle) {
+  const space = normalizeSpace(circle.space);
+  const comment = String(circle.comment || "").trim();
+  if (space.status === "unset" && !comment) return null;
+  return {
+    comment,
+    space,
+    updatedAt: circle.updatedAt || now(),
+  };
+}
+
+function normalizeCircle(circle) {
+  const events = cloneEvents(circle.events);
+  if (!Object.keys(events).length) {
+    const legacy = legacyPlacement(circle);
+    if (legacy) events[DEFAULT_EVENT] = legacy;
+  }
+  return {
+    id: circle.id,
+    name: circle.name || "",
+    authorIds: Array.isArray(circle.authorIds) ? circle.authorIds : [],
+    events,
+    comment: "",
+    space: emptySpace(),
+    createdAt: circle.createdAt || circle.updatedAt || now(),
+    updatedAt: circle.updatedAt || now(),
+  };
+}
+
+function selectedEvent() {
+  return chosenEvent(settings, circles);
+}
+
+function eventNames() {
+  return listEvents({ circles, knownEvents: settings.knownEvents });
+}
+
+function projectCircle(circle, name = selectedEvent()) {
+  const slot = circle.events?.[name];
+  circle.comment = slot?.comment || "";
+  circle.space = slot ? normalizeSpace(slot.space) : emptySpace();
+  return circle;
+}
+
+function projectAll() {
+  const name = selectedEvent();
+  for (const circle of circles) projectCircle(circle, name);
+}
+
+function materializeCircles(rows, prefsSettings = settings) {
+  const next = asList(rows).map(normalizeCircle);
+  const name = chosenEvent(prefsSettings, next);
+  for (const circle of next) projectCircle(circle, name);
+  return next;
+}
+
+function prefsOf(source = settings) {
+  return {
+    eventName: selectedEvent(),
+    updatedAt: source.eventNameUpdatedAt || "",
+    knownEvents: normalizeKnown(source.knownEvents),
+  };
+}
+
+function applyPrefs(base, prefs) {
+  const hasName = prefs && Object.prototype.hasOwnProperty.call(prefs, "eventName");
+  const hasKnown = prefs && Object.prototype.hasOwnProperty.call(prefs, "knownEvents");
+  return {
+    ...base,
+    eventName: hasName ? (canonicalEvent(prefs.eventName) || "") : (canonicalEvent(base.eventName) || ""),
+    eventNameUpdatedAt: prefs?.updatedAt || base.eventNameUpdatedAt || "",
+    knownEvents: hasKnown ? normalizeKnown(prefs.knownEvents) : normalizeKnown(base.knownEvents),
+  };
 }
 
 function dropUrl(id) {
@@ -124,15 +218,10 @@ async function init() {
     createdAt: author.createdAt || author.updatedAt || now(),
     updatedAt: author.updatedAt || now(),
   }));
-  circles = asList(circleRows).map((circle) => ({
-    id: circle.id,
-    name: circle.name || "",
-    comment: circle.comment || "",
-    authorIds: Array.isArray(circle.authorIds) ? circle.authorIds : [],
-    space: normalizeSpace(circle.space),
-    createdAt: circle.createdAt || circle.updatedAt || now(),
-    updatedAt: circle.updatedAt || now(),
-  }));
+  settings = { ...defaultSettings(), ...(savedSettings || {}) };
+  settings.eventName = canonicalEvent(settings.eventName) || "";
+  settings.knownEvents = normalizeKnown(settings.knownEvents);
+  circles = materializeCircles(circleRows);
   books = asList(bookRows).map((book) => ({
     id: book.id,
     title: book.title || "",
@@ -150,7 +239,6 @@ async function init() {
     height: photo.height || null,
     hasBlob: Boolean(photo.blob),
   }));
-  settings = { ...defaultSettings(), ...(savedSettings || {}) };
   tombstones = asList(savedTombs);
 }
 
@@ -258,15 +346,26 @@ async function saveCircle(input) {
   if (!name) throw new Error("サークル名を入力してください");
   const stamp = now();
   const existing = input.id ? getCircle(input.id) : null;
+  const events = cloneEvents(existing?.events);
+  if (input.placement) {
+    const eventName = canonicalEvent(input.eventName) || selectedEvent();
+    events[eventName] = {
+      comment: String(input.comment || "").trim(),
+      space: normalizeSpace(input.space),
+      updatedAt: stamp,
+    };
+  }
   const record = {
     id: existing?.id || uid(),
     name,
-    comment: String(input.comment || "").trim(),
     authorIds: knownAuthorIds(input.authorIds),
-    space: normalizeSpace(input.space),
+    events,
+    comment: "",
+    space: emptySpace(),
     createdAt: existing?.createdAt || stamp,
     updatedAt: stamp,
   };
+  projectCircle(record);
   const next = existing
     ? circles.map((circle) => (circle.id === record.id ? record : circle))
     : [...circles, record];
@@ -423,12 +522,25 @@ async function deleteBook(id) {
 
 async function updateSettings(partial) {
   const next = { ...settings, ...partial };
-  if (Object.prototype.hasOwnProperty.call(partial, "eventName") && partial.eventName !== settings.eventName) {
-    next.eventNameUpdatedAt = now();
+  if (Object.prototype.hasOwnProperty.call(partial, "eventName")) {
+    const canonical = canonicalEvent(partial.eventName);
+    if (canonical !== settings.eventName) next.eventNameUpdatedAt = now();
+    next.eventName = canonical;
   }
+  next.knownEvents = normalizeKnown(next.knownEvents);
   settings = next;
   await metaSet("settings", settings);
+  projectAll();
   notify();
+}
+
+async function selectEvent(name) {
+  const canonical = canonicalEvent(name);
+  if (!canonical) throw new Error("C109 のように、コミケの番号で入力してください");
+  await updateSettings({
+    eventName: canonical,
+    knownEvents: normalizeKnown([...(settings.knownEvents || []), canonical]),
+  });
 }
 
 async function touchOnline() {
@@ -443,10 +555,7 @@ function syncSnapshot() {
     books,
     photos: photos.map((photo) => ({ ...photo })),
     tombstones,
-    prefs: {
-      eventName: settings.eventName || "",
-      updatedAt: settings.eventNameUpdatedAt || "",
-    },
+    prefs: prefsOf(),
   };
 }
 
@@ -514,18 +623,17 @@ async function commitSync(library, drive) {
   }
   const removed = photos.filter((photo) => !nextPhotos.some((item) => item.id === photo.id)).map((photo) => photo.id);
   const nextSettings = {
-    ...settings,
-    eventName: library.prefs?.eventName || "",
-    eventNameUpdatedAt: library.prefs?.updatedAt || "",
+    ...applyPrefs(settings, library.prefs),
     folderId: drive.folderId,
     libraryFileId: drive.libraryFileId,
     lastSyncAt: drive.lastSyncAt,
     lastSyncError: "",
   };
+  const nextCircles = materializeCircles(library.circles, nextSettings);
   const db = await openDB();
   const tx = db.transaction(["circles", "authors", "books", "photos", "meta"], "readwrite");
   for (const name of ["circles", "authors", "books"]) tx.objectStore(name).clear();
-  for (const item of library.circles) tx.objectStore("circles").put(item);
+  for (const item of nextCircles) tx.objectStore("circles").put(item);
   for (const item of library.authors) tx.objectStore("authors").put(item);
   for (const item of library.books) tx.objectStore("books").put(item);
   const photoStore = tx.objectStore("photos");
@@ -534,7 +642,7 @@ async function commitSync(library, drive) {
   tx.objectStore("meta").put(library.tombstones || [], "tombstones");
   tx.objectStore("meta").put(nextSettings, "settings");
   await transactionDone(tx);
-  circles = library.circles;
+  circles = nextCircles;
   authors = library.authors;
   books = library.books;
   photos = nextPhotos;
@@ -588,10 +696,7 @@ async function exportBundle() {
     authors,
     books,
     tombstones,
-    prefs: {
-      eventName: settings.eventName || "",
-      updatedAt: settings.eventNameUpdatedAt || "",
-    },
+    prefs: prefsOf(),
     photos: exported,
   };
 }
@@ -625,15 +730,17 @@ async function importBundle(data, { replace = false } = {}) {
       hasBlob: true,
     }));
     const nextSettings = {
-      ...settings,
-      eventName: data.prefs?.eventName || "",
-      eventNameUpdatedAt: data.prefs?.updatedAt || data.exportedAt || now(),
+      ...applyPrefs(settings, {
+        ...(data.prefs || {}),
+        updatedAt: data.prefs?.updatedAt || data.exportedAt || now(),
+      }),
       lastSyncError: "",
     };
+    const nextCircles = materializeCircles(data.circles, nextSettings);
     const db = await openDB();
     const tx = db.transaction(["circles", "authors", "books", "photos", "meta"], "readwrite");
     for (const name of ["circles", "authors", "books", "photos"]) tx.objectStore(name).clear();
-    for (const item of asList(data.circles)) tx.objectStore("circles").put(item);
+    for (const item of nextCircles) tx.objectStore("circles").put(item);
     for (const item of asList(data.authors)) tx.objectStore("authors").put(item);
     for (const item of asList(data.books)) tx.objectStore("books").put(item);
     for (const photo of puts) tx.objectStore("photos").put(photo);
@@ -641,7 +748,7 @@ async function importBundle(data, { replace = false } = {}) {
     tx.objectStore("meta").put(nextSettings, "settings");
     await transactionDone(tx);
     for (const photo of photos) dropUrl(photo.id);
-    circles = asList(data.circles);
+    circles = nextCircles;
     authors = asList(data.authors);
     books = asList(data.books);
     photos = nextPhotos;
@@ -680,17 +787,15 @@ async function importBundle(data, { replace = false } = {}) {
   const removed = photos
     .filter((photo) => !nextPhotos.some((item) => item.id === photo.id))
     .map((photo) => photo.id);
+  const importedSettings = applyPrefs(settings, merged.prefs);
+  const importedCircles = materializeCircles(merged.circles, importedSettings);
   await writeCore(
     {
-      circles: merged.circles,
+      circles: importedCircles,
       authors: merged.authors,
       books: merged.books,
       tombstones: merged.tombstones,
-      settings: {
-        ...settings,
-        eventName: merged.prefs?.eventName || "",
-        eventNameUpdatedAt: merged.prefs?.updatedAt || "",
-      },
+      settings: applyPrefs(settings, merged.prefs),
       photos: nextPhotos,
     },
     { puts, deletes: removed },
@@ -742,6 +847,9 @@ export const store = {
   deleteAuthor,
   deleteBook,
   updateSettings,
+  selectEvent,
+  selectedEvent,
+  eventNames,
   touchOnline,
   syncSnapshot,
   writePhotoBlob,

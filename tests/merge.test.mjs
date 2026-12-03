@@ -60,6 +60,81 @@ test("写真は新しい側を送り、持っていない側は受け取る", ()
   assert.equal(merged.prefs.eventName, "C109");
 });
 
+test("別の回の配置は、片方の更新で消えない", () => {
+  const merged = mergeLibraries(
+    {
+      circles: [{
+        id: "c",
+        name: "local",
+        updatedAt: "2026-02-01T00:00:00.000Z",
+        comment: "朝",
+        space: { status: "set", day: 1, hall: "東7", block: "G", number: "25", table: "a" },
+      }],
+      authors: [],
+      books: [],
+      photos: [],
+      tombstones: [],
+      prefs: { eventName: "C109", updatedAt: "2026-02-02T00:00:00.000Z", knownEvents: ["C109"] },
+    },
+    {
+      circles: [{
+        id: "c",
+        name: "remote",
+        updatedAt: "2026-03-01T00:00:00.000Z",
+        events: {
+          C110: { comment: "次", space: { status: "absent" }, updatedAt: "2026-03-01T00:00:00.000Z" },
+        },
+      }],
+      authors: [],
+      books: [],
+      photos: [],
+      tombstones: [],
+      prefs: { eventName: "C110", updatedAt: "2026-03-02T00:00:00.000Z", knownEvents: ["C110"] },
+    },
+  );
+  const circle = merged.circles[0];
+  assert.equal(circle.name, "remote");
+  assert.equal(circle.events.C109.comment, "朝");
+  assert.equal(circle.events.C110.comment, "次");
+  assert.equal(merged.prefs.eventName, "C110");
+  assert.deepEqual([...merged.prefs.knownEvents].sort(), ["C109", "C110"]);
+});
+
+test("同じ回は、その回の更新時刻が新しい配置を残す", () => {
+  const merged = mergeLibraries(
+    {
+      circles: [{
+        id: "c",
+        name: "local",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        events: {
+          C109: { comment: "新しい配置", updatedAt: "2026-04-01T00:00:00.000Z", space: { status: "absent" } },
+        },
+      }],
+      authors: [],
+      books: [],
+      photos: [],
+      tombstones: [],
+    },
+    {
+      circles: [{
+        id: "c",
+        name: "remote",
+        updatedAt: "2026-03-01T00:00:00.000Z",
+        events: {
+          C109: { comment: "古い配置", updatedAt: "2026-02-01T00:00:00.000Z", space: { status: "unset" } },
+        },
+      }],
+      authors: [],
+      books: [],
+      photos: [],
+      tombstones: [],
+    },
+  );
+  assert.equal(merged.circles[0].name, "remote");
+  assert.equal(merged.circles[0].events.C109.comment, "新しい配置");
+});
+
 test("同じ写真で手元が新しければ、既存のDriveファイルを上書きする", () => {
   const merged = mergeLibraries(
     {

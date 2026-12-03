@@ -5,7 +5,7 @@ import { h, toast } from "./dom.js";
 import { isDirty, navigate, route, startRouter } from "./router.js";
 import { mountSettings } from "./settings.js";
 import { store } from "./store.js";
-import { consumeRedirectHash, syncAll } from "./sync.js";
+import { consumeRedirectHash, startRedirectLogin, syncAll } from "./sync.js";
 import { formatWhen } from "./util.js";
 
 let unmount = () => {};
@@ -23,7 +23,7 @@ function updateChrome() {
   const badge = document.getElementById("net-badge");
   const eventLabel = document.getElementById("event-label");
   if (!badge) return;
-  eventLabel.textContent = store.settings.eventName?.trim() || "";
+  eventLabel.textContent = store.selectedEvent();
   if (!navigator.onLine) {
     badge.textContent = "オフライン";
     badge.dataset.state = "offline";
@@ -109,7 +109,7 @@ export function render() {
   window.scrollTo(0, 0);
 }
 
-async function startSync(mode, token) {
+function beginRedirectSync() {
   if (syncing) return;
   if (!navigator.onLine) {
     toast("オフラインです。接続すると同期できます");
@@ -120,9 +120,31 @@ async function startSync(mode, token) {
     return;
   }
   const clientId = store.settings.clientId.trim();
-  if (!token && !clientId) {
+  if (!clientId) {
     toast("設定でGoogleクライアントIDを入力してください");
     navigate("#/settings");
+    return;
+  }
+  try {
+    startRedirectLogin(clientId);
+  } catch (error) {
+    toast(error.message || "同期を始められませんでした");
+  }
+}
+
+async function startSync(token) {
+  if (syncing) return;
+  if (!navigator.onLine) {
+    toast("オフラインです。接続すると同期できます");
+    return;
+  }
+  if (isDirty()) {
+    toast("編集中は同期できません。一度保存してください");
+    return;
+  }
+  const clientId = store.settings.clientId.trim();
+  if (!token) {
+    beginRedirectSync();
     return;
   }
   syncing = true;
@@ -187,8 +209,7 @@ async function main() {
   }
   store.subscribe(() => updateChrome());
   if (navigator.onLine) await store.touchOnline();
-  document.getElementById("sync-button").addEventListener("click", () => startSync("popup"));
-  document.addEventListener("app-sync", (event) => startSync(event.detail?.mode || "popup"));
+  document.getElementById("sync-button").addEventListener("click", () => beginRedirectSync());
   document.addEventListener("app-render", () => render());
   window.addEventListener("online", async () => {
     await store.touchOnline();
@@ -204,7 +225,7 @@ async function main() {
   startRouter(render);
   registerSW();
   if (redirectError) toast(redirectError.message);
-  if (redirectToken) startSync("popup", redirectToken);
+  if (redirectToken) startSync(redirectToken);
 }
 
 await main();

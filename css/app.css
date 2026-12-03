@@ -302,6 +302,18 @@ textarea { min-height: 4.5rem; resize: vertical; }
 
 .toolbar { margin: 0.4rem 0 0.2rem; }
 
+.event-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+  margin: 0.2rem 0 0.8rem;
+}
+
+.event-switch .field { flex: 1 1 12rem; margin: 0; }
+
+.event-switch .btn { margin-bottom: 0.05rem; }
+
 .grow { flex: 1 1 12rem; margin: 0; }
 
 .form-actions { margin: 1rem 0 1.5rem; }

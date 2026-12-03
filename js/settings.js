@@ -2,6 +2,7 @@ import { askPhrase, h, toast } from "./dom.js";
 import { pageOrigin, redirectUri, startRedirectLogin } from "./sync.js";
 import { store } from "./store.js";
 import { formatWhen } from "./util.js";
+import { eventSwitcher } from "./widgets.js";
 
 export function mountSettings(parent) {
   const settings = store.settings;
@@ -12,12 +13,6 @@ export function mountSettings(parent) {
     placeholder: "xxxx.apps.googleusercontent.com",
     value: settings.clientId || "",
   });
-  const eventName = h("input", {
-    id: "event-name",
-    placeholder: "C109",
-    maxlength: "40",
-    value: settings.eventName || "",
-  });
   const replace = h("input", { id: "import-replace", type: "checkbox" });
   const file = h("input", { id: "import-file", type: "file", accept: "application/json,.json" });
   const origin = pageOrigin();
@@ -26,7 +21,6 @@ export function mountSettings(parent) {
   async function remember() {
     await store.updateSettings({
       clientId: clientId.value.trim(),
-      eventName: eventName.value.trim(),
     });
   }
 
@@ -40,12 +34,9 @@ export function mountSettings(parent) {
       settings.lastSyncError ? h("p", { class: "warn", text: settings.lastSyncError }) : null,
     ]),
     h("section", { class: "panel" }, [
-      h("h2", { text: "次のコミケの名前" }),
-      h("label", { class: "field" }, [
-        h("span", { text: "表示名" }),
-        eventName,
-        h("small", { class: "help", text: "サークルの配置の見出しに出します。空でも構いません。" }),
-      ]),
+      h("h2", { text: "表示するコミケ" }),
+      h("p", { class: "help", text: "配置とコメントは回ごとに保存します。まだ選んでいないときは、番号が一番新しい回を表示します。" }),
+      eventSwitcher(),
     ]),
     h("section", { class: "panel" }, [
       h("h2", { text: "パソコンとスマホで同じデータを見る" }),
@@ -58,15 +49,6 @@ export function mountSettings(parent) {
         h("button", {
           type: "button",
           class: "btn",
-          text: "ポップアップで同期",
-          onclick: async () => {
-            await remember();
-            document.dispatchEvent(new CustomEvent("app-sync", { detail: { mode: "popup" } }));
-          },
-        }),
-        h("button", {
-          type: "button",
-          class: "btn secondary",
           text: "この画面で同期",
           onclick: async () => {
             await remember();
@@ -84,7 +66,8 @@ export function mountSettings(parent) {
           h("li", { text: "Google Cloud Console を開きます。課金の登録は不要です。" }),
           h("li", { text: "新しいプロジェクトを作ります。" }),
           h("li", { text: "「APIとサービス」のライブラリで Google Drive API を有効にします。" }),
-          h("li", { text: "OAuth同意画面を「外部」で作り、テストユーザーに自分のGmailを追加します。" }),
+          h("li", { text: "OAuth同意画面を「外部」のまま、「テスト」にしておきます。アプリの公開や審査の申請はしません。" }),
+          h("li", { text: "テストユーザーに、同期で選ぶGmailを追加します。プロジェクトの所有者でも、一覧に無いアカウントはブロックされます。パソコンとスマホでアカウントが違うときは両方追加します。" }),
           h("li", { text: "認証情報で、種類「ウェブアプリケーション」のOAuthクライアントIDを作ります。" }),
           h("li", {}, [
             "承認済みのJavaScript生成元に、次のオリジンだけを追加します（パスは付けません）。",
@@ -92,7 +75,7 @@ export function mountSettings(parent) {
             h("button", { type: "button", class: "btn ghost", text: "オリジンをコピー", onclick: () => copyText(origin) }),
           ]),
           h("li", {}, [
-            "スマホで「この画面で同期」を使うときは、承認済みのリダイレクトURIにも次を追加します。",
+            "画面上部の「同期」と、この「この画面で同期」は同じ動きです。承認済みのリダイレクトURIに次を追加します。",
             h("code", { class: "copy-line", text: back }),
             h("button", { type: "button", class: "btn ghost", text: "URIをコピー", onclick: () => copyText(back) }),
           ]),
