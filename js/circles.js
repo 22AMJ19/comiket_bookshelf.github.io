@@ -2,15 +2,15 @@ import { ask, h, toast } from "./dom.js";
 import { navigate, setDirty } from "./router.js";
 import { store } from "./store.js";
 import {
-  circleGroups,
-  FILTERS,
+  compareCircles,
+  DAY_FILTERS,
   formatSpace,
   HALLS,
-  matchesFilter,
+  matchesCircleFilters,
   parseLocation,
   parseSpace,
-  SORTS,
   spaceTone,
+  UNSET_FILTERS,
 } from "./space.js";
 import { normalizeUrl, uid } from "./util.js";
 import { bookGrid, coverNode, eventSwitcher, externalLink, field, pageHead } from "./widgets.js";
@@ -48,43 +48,57 @@ function matchesText(circle, query) {
   return blob.includes(needle);
 }
 
+function rememberedFilters(pref) {
+  const days = new Set(DAY_FILTERS.map((item) => item.id));
+  let day = days.has(pref.day) ? pref.day : "all";
+  let hall = pref.hall === "all" || HALLS.includes(pref.hall) ? pref.hall : "all";
+  let unset = pref.unset === "unset" ? "unset" : "all";
+  if (pref.day == null && pref.hall == null && pref.unset == null && pref.filter) {
+    if (days.has(pref.filter)) day = pref.filter;
+    if (pref.filter === "unset") unset = "unset";
+  }
+  return { day, hall, unset };
+}
+
+function selectFilter(id, label, options, value) {
+  const select = h("select", { id, "aria-label": label });
+  for (const item of options) select.append(h("option", { value: item.id, text: item.label }));
+  select.value = options.some((item) => item.id === value) ? value : "all";
+  return h("label", { class: "field" }, [
+    h("span", { text: label }),
+    select,
+  ]);
+}
+
 export function mountCircleList(parent) {
-  const pref = loadPref();
-  let sort = SORTS.some((item) => item.id === pref.sort) ? pref.sort : "day";
+  const filters = rememberedFilters(loadPref());
   let query = "";
   const list = h("div", { class: "groups" });
-  const sortBar = h("div", { class: "sort", role: "radiogroup", "aria-label": "並び替え" });
-  const filterSelect = h("select", { id: "circle-filter", "aria-label": "絞り込み" });
-  for (const item of FILTERS) filterSelect.append(h("option", { value: item.id, text: item.label }));
-  filterSelect.value = FILTERS.some((item) => item.id === pref.filter) ? pref.filter : "all";
+  const dayFilter = selectFilter("filter-day", "何日目・未参加", DAY_FILTERS, filters.day);
+  const hallFilter = selectFilter("filter-hall", "ホール", [
+    { id: "all", label: "絞り込まない" },
+    ...HALLS.map((hall) => ({ id: hall, label: hall })),
+  ], filters.hall);
+  const unsetFilter = selectFilter("filter-unset", "未入力", UNSET_FILTERS, filters.unset);
   const search = h("input", {
     type: "search",
     placeholder: "名前、作者、コメント、配置",
     "aria-label": "サークルを検索",
   });
 
-  function paintSort() {
-    sortBar.replaceChildren();
-    for (const item of SORTS) {
-      sortBar.append(h("button", {
-        type: "button",
-        role: "radio",
-        "aria-checked": sort === item.id ? "true" : "false",
-        class: sort === item.id ? "on" : "",
-        text: item.label,
-        onclick: () => {
-          sort = item.id;
-          savePref({ sort, filter: filterSelect.value });
-          paintSort();
-          paint();
-        },
-      }));
-    }
+  function chosen() {
+    return {
+      day: dayFilter.querySelector("select").value,
+      hall: hallFilter.querySelector("select").value,
+      unset: unsetFilter.querySelector("select").value,
+    };
   }
 
   function paint() {
-    const filtered = store.circles.filter((circle) => matchesFilter(circle, filterSelect.value) && matchesText(circle, query));
-    const groups = circleGroups(filtered, sort);
+    const selected = chosen();
+    const filtered = store.circles
+      .filter((circle) => matchesCircleFilters(circle, selected) && matchesText(circle, query))
+      .sort(compareCircles);
     list.replaceChildren();
     if (!store.circles.length) {
       list.append(h("div", { class: "empty-block" }, [
@@ -93,39 +107,37 @@ export function mountCircleList(parent) {
       ]));
       return;
     }
-    if (!groups.length) {
+    if (!filtered.length) {
       list.append(h("p", { class: "empty", text: "この条件のサークルはありません" }));
       return;
     }
-    for (const group of groups) {
-      const rows = h("ul", { class: "rows" });
-      for (const circle of group.items) {
-        const names = authorLine(circle);
-        const count = store.booksForCircle(circle.id).length;
-        rows.append(h("li", {}, [
-          h("a", { class: "row", href: `#/circles/${circle.id}` }, [
-            coverNode(store.coverForCircle(circle.id), `${circle.name}の本`),
-            h("span", { class: "row-body" }, [
-              h("span", { class: "row-title", text: circle.name }),
-              names ? h("span", { class: "row-sub", text: names }) : null,
-              h("span", { class: `badge tone-${spaceTone(circle.space)}`, text: formatSpace(circle.space) }),
-              circle.comment ? h("span", { class: "comment", text: circle.comment }) : null,
-              h("span", { class: "row-meta", text: `本 ${count}冊` }),
-            ]),
+    const rows = h("ul", { class: "rows" });
+    for (const circle of filtered) {
+      const names = authorLine(circle);
+      const count = store.booksForCircle(circle.id).length;
+      rows.append(h("li", {}, [
+        h("a", { class: "row", href: `#/circles/${circle.id}` }, [
+          coverNode(store.coverForCircle(circle.id), `${circle.name}の本`),
+          h("span", { class: "row-body" }, [
+            h("span", { class: "row-title", text: circle.name }),
+            names ? h("span", { class: "row-sub", text: names }) : null,
+            h("span", { class: `badge tone-${spaceTone(circle.space)}`, text: formatSpace(circle.space) }),
+            circle.comment ? h("span", { class: "comment", text: circle.comment }) : null,
+            h("span", { class: "row-meta", text: `本 ${count}冊` }),
           ]),
-        ]));
-      }
-      list.append(h("section", {}, [
-        h("h2", { class: "group-label", text: `${group.label}　${group.items.length}` }),
-        rows,
+        ]),
       ]));
     }
+    list.append(rows);
   }
 
-  filterSelect.addEventListener("change", () => {
-    savePref({ sort, filter: filterSelect.value });
+  function onFilter() {
+    savePref(chosen());
     paint();
-  });
+  }
+  for (const box of [dayFilter, hallFilter, unsetFilter]) {
+    box.querySelector("select").addEventListener("change", onFilter);
+  }
   search.addEventListener("input", () => {
     query = search.value;
     paint();
@@ -133,21 +145,18 @@ export function mountCircleList(parent) {
   parent.append(
     pageHead("サークル", h("a", { class: "btn", href: "#/circles/new", text: "サークルを追加" })),
     eventSwitcher({ allowAdd: false }),
-    h("p", { class: "help", text: "一覧には、そのサークルの本の写真を1枚出します。並びと配置は、上で選んだ回のものです。" }),
-    sortBar,
+    h("p", { class: "help", text: "一覧には、そのサークルの本の写真を1枚出します。配置は、上で選んだ回のものです。" }),
     h("div", { class: "toolbar" }, [
-      h("label", { class: "field grow", }, [
-        h("span", { class: "sr-only", text: "絞り込み" }),
-        filterSelect,
-      ]),
+      dayFilter,
+      hallFilter,
+      unsetFilter,
       h("label", { class: "field grow" }, [
-        h("span", { class: "sr-only", text: "検索" }),
+        h("span", { text: "検索" }),
         search,
       ]),
     ]),
     list,
   );
-  paintSort();
   paint();
   return () => {};
 }

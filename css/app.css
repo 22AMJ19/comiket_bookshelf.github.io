@@ -302,6 +302,8 @@ textarea { min-height: 4.5rem; resize: vertical; }
 
 .toolbar { margin: 0.4rem 0 0.2rem; }
 
+.toolbar .field { flex: 1 1 11rem; margin: 0; }
+
 .event-switch {
   display: flex;
   flex-wrap: wrap;
@@ -319,29 +321,6 @@ textarea { min-height: 4.5rem; resize: vertical; }
 .form-actions { margin: 1rem 0 1.5rem; }
 
 .inline-create input { flex: 1 1 12rem; width: auto; }
-
-.sort {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0.6rem 0;
-}
-
-.sort button {
-  appearance: none;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: inherit;
-  border-radius: 999px;
-  padding: 0.35rem 0.75rem;
-  cursor: pointer;
-}
-
-.sort button.on {
-  background: var(--stamp);
-  border-color: var(--stamp);
-  color: var(--stamp-ink);
-}
 
 .groups { margin-top: 0.4rem; }
 

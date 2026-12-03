@@ -1,7 +1,7 @@
 import { assert, test } from "./harness.mjs";
 import {
-  circleGroups,
   formatSpace,
+  matchesCircleFilters,
   parseLocation,
   parseSpace,
 } from "../js/space.js";
@@ -137,7 +137,7 @@ test("表示用の文言", () => {
   assert.equal(formatSpace({ status: "set", day: 1, hall: "東7", block: "G", number: "25", table: "a" }), "1日目 東7 G25a");
 });
 
-test("サークル一覧は日、ホール、未参加、未入力で分かれる", () => {
+test("何日目か未参加、ホール、未入力を別々に絞り込む", () => {
   const circles = [
     circle("unset", { status: "unset" }, "う"),
     circle("absent", { status: "absent" }, "あ"),
@@ -146,23 +146,15 @@ test("サークル一覧は日、ホール、未参加、未入力で分かれ�
     circle("d1-east", { status: "set", day: 1, hall: "東7", block: "G", number: "10", table: "a" }, "お"),
     circle("d1-early", { status: "set", day: 1, hall: "東7", block: "G", number: "2", table: "a" }, "か"),
   ];
-
-  const byDay = circleGroups(circles, "day").map((group) => [group.label, group.items.map((item) => item.id)]);
-  assert.deepEqual(byDay, [
-    ["1日目", ["d1-early", "d1-east", "d1-west"]],
-    ["2日目", ["d2"]],
-    ["未参加", ["absent"]],
-    ["未入力", ["unset"]],
-  ]);
-
-  const byHall = circleGroups(circles, "hall").map((group) => group.label);
-  assert.deepEqual(byHall, ["東1", "東7", "西1", "未参加", "未入力"]);
-
-  const absentFirst = circleGroups(circles, "absent").map((group) => group.label);
-  assert.deepEqual(absentFirst, ["未参加", "配置あり", "未入力"]);
-
-  const unsetFirst = circleGroups(circles, "unset").map((group) => group.label);
-  assert.deepEqual(unsetFirst, ["未入力", "入力済み", "未参加"]);
+  const ids = (filters) => circles.filter((item) => matchesCircleFilters(item, filters)).map((item) => item.id).sort();
+  assert.deepEqual(ids({}), ["absent", "d1-early", "d1-east", "d1-west", "d2", "unset"]);
+  assert.deepEqual(ids({ day: "1" }), ["d1-early", "d1-east", "d1-west"]);
+  assert.deepEqual(ids({ day: "absent" }), ["absent"]);
+  assert.deepEqual(ids({ hall: "東7" }), ["d1-early", "d1-east"]);
+  assert.deepEqual(ids({ unset: "unset" }), ["unset"]);
+  assert.deepEqual(ids({ day: "1", hall: "西1" }), ["d1-west"]);
+  assert.deepEqual(ids({ day: "1", unset: "unset" }), []);
+  assert.deepEqual(ids({ day: "all", hall: "all", unset: "all" }), ["absent", "d1-early", "d1-east", "d1-west", "d2", "unset"]);
 });
 
 function circle(id, space, name) {

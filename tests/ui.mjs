@@ -61,22 +61,18 @@ function pasteText(node, text) {
   node.dispatchEvent(event);
 }
 
-function groupLabels() {
-  return [...document.querySelectorAll(".group-label")].map((node) => node.textContent.split("　")[0]);
+function titles() {
+  return [...document.querySelectorAll(".row-title")].map((node) => node.textContent);
 }
 
-function clickSort(label) {
-  const button = [...document.querySelectorAll(".sort button")].find((node) => node.textContent === label);
-  if (!button) {
-    failures.push(`並び替え「${label}」がありません`);
+function setFilter(id, value) {
+  const select = document.getElementById(id);
+  if (!select) {
+    failures.push(`絞り込み ${id} がありません`);
     return;
   }
-  const rect = button.getBoundingClientRect();
-  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-  if (hit !== button) failures.push(`並び替え「${label}」の上に別の要素があります`);
-  button.click();
-  const current = [...document.querySelectorAll(".sort button")].find((node) => node.textContent === label);
-  if (!current?.classList.contains("on")) failures.push(`並び替え「${label}」が選択状態になりません`);
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 async function imageFile() {
@@ -202,21 +198,22 @@ async function scenario() {
 
   step("list");
   show(mountCircleList);
-  clickSort("何日目");
-  expect("日の並び", groupLabels(), ["1日目", "2日目", "未参加", "未入力"]);
+  if (document.querySelector(".sort button")) failures.push("並び替えボタンが残っています");
   includes("一覧のコメント", "朝一で並ぶ");
-  clickSort("ホール");
-  expect("ホールの並び", groupLabels(), ["東7", "西4", "未参加", "未入力"]);
-  clickSort("未参加");
-  expect("未参加が先", groupLabels()[0], "未参加");
-  clickSort("未入力");
-  expect("未入力が先", groupLabels()[0], "未入力");
-  const filter = document.getElementById("circle-filter");
-  filter.value = "1";
-  filter.dispatchEvent(new Event("change", { bubbles: true }));
-  expect("1日目だけ", [...document.querySelectorAll(".row-title")].map((node) => node.textContent), ["テスト東サークル"]);
-  filter.value = "all";
-  filter.dispatchEvent(new Event("change", { bubbles: true }));
+  setFilter("filter-day", "1");
+  expect("1日目だけ", titles(), ["テスト東サークル"]);
+  setFilter("filter-hall", "西4");
+  expect("1日目かつ西4は空", titles(), []);
+  includes("条件に合うものがない", "この条件のサークルはありません");
+  setFilter("filter-day", "all");
+  expect("西4だけ", titles(), ["テスト西サークル"]);
+  setFilter("filter-hall", "all");
+  setFilter("filter-day", "absent");
+  expect("未参加だけ", titles(), ["テスト欠席サークル"]);
+  setFilter("filter-day", "all");
+  setFilter("filter-unset", "unset");
+  expect("未入力だけ", titles(), ["テスト未入力サークル"]);
+  setFilter("filter-unset", "all");
   const listSearch = document.querySelector('input[type="search"]');
   listSearch.value = "朝一";
   listSearch.dispatchEvent(new Event("input", { bubbles: true }));
@@ -284,7 +281,6 @@ async function scenario() {
   includes("本の作者", "テスト追加作者");
 
   show(mountCircleList);
-  clickSort("何日目");
   if (!await waitFor(() => document.querySelector(".cover img")?.src, "一覧の写真")) return;
   const eastRow = [...document.querySelectorAll(".row")].find((node) => node.textContent.includes("テスト東サークル"));
   if (!eastRow?.querySelector(".cover img")?.src) failures.push("サークル一覧の写真が1枚出ていません");
@@ -321,7 +317,6 @@ async function scenario() {
   show(mountBookList);
   includes("本の一覧", "テスト本");
   show(mountCircleList);
-  clickSort("何日目");
   expect("一覧の初期回", document.getElementById("event-switch")?.value || "", "C109");
   if (document.getElementById("view").textContent.includes("別の回を追加")) {
     failures.push("サークル一覧に別の回の追加があります");

@@ -18,20 +18,17 @@ const TABLE_RANK = { "": 0, a: 1, b: 2, ab: 3 };
 
 const LOC_RE = /([\p{Script=Hiragana}\p{Script=Katakana}A-Za-z]{1,4})\s*[-－ー−‐]?\s*(\d{1,4})\s*(ab|a|b)?/giu;
 
-export const SORTS = [
-  { id: "day", label: "何日目" },
-  { id: "hall", label: "ホール" },
-  { id: "absent", label: "未参加" },
-  { id: "unset", label: "未入力" },
-];
-
-export const FILTERS = [
-  { id: "all", label: "すべて" },
+export const DAY_FILTERS = [
+  { id: "all", label: "絞り込まない" },
   { id: "1", label: "1日目" },
   { id: "2", label: "2日目" },
   { id: "3", label: "3日目" },
   { id: "4", label: "4日目" },
   { id: "absent", label: "未参加" },
+];
+
+export const UNSET_FILTERS = [
+  { id: "all", label: "絞り込まない" },
   { id: "unset", label: "未入力" },
 ];
 
@@ -205,31 +202,6 @@ function statusOf(circle) {
   return circle?.space?.status || "unset";
 }
 
-function groupOf(circle, mode) {
-  const space = circle.space || emptySpace();
-  const status = statusOf(circle);
-  if (mode === "hall") {
-    if (status === "absent") return { group: 1000, label: "未参加" };
-    if (status !== "set") return { group: 1001, label: "未入力" };
-    if (!space.hall) return { group: 900, label: "ホールが未入力" };
-    return { group: hallIndex(space.hall), label: space.hall };
-  }
-  if (mode === "absent") {
-    if (status === "absent") return { group: 0, label: "未参加" };
-    if (status === "set") return { group: 1, label: "配置あり" };
-    return { group: 2, label: "未入力" };
-  }
-  if (mode === "unset") {
-    if (status !== "set" && status !== "absent") return { group: 0, label: "未入力" };
-    if (status === "set") return { group: 1, label: "入力済み" };
-    return { group: 2, label: "未参加" };
-  }
-  if (status === "absent") return { group: 6, label: "未参加" };
-  if (status !== "set") return { group: 7, label: "未入力" };
-  if (!space.day) return { group: 5, label: "日が未入力" };
-  return { group: space.day, label: `${space.day}日目` };
-}
-
 function sortTuple(circle) {
   const space = circle.space || emptySpace();
   return [
@@ -256,26 +228,21 @@ function compareTuple(a, b) {
   return 0;
 }
 
-export function matchesFilter(circle, filter) {
-  if (!filter || filter === "all") return true;
-  const status = statusOf(circle);
-  if (filter === "absent") return status === "absent";
-  if (filter === "unset") return status !== "set" && status !== "absent";
-  return status === "set" && String(circle.space?.day || "") === String(filter);
+export function compareCircles(a, b) {
+  return compareTuple(sortTuple(a), sortTuple(b));
 }
 
-export function circleGroups(circles, mode = "day") {
-  const sorted = [...circles].sort((a, b) => {
-    const groupOrder = groupOf(a, mode).group - groupOf(b, mode).group;
-    if (groupOrder) return groupOrder;
-    return compareTuple(sortTuple(a), sortTuple(b));
-  });
-  const groups = [];
-  for (const circle of sorted) {
-    const { label } = groupOf(circle, mode);
-    const last = groups[groups.length - 1];
-    if (!last || last.label !== label) groups.push({ label, items: [circle] });
-    else last.items.push(circle);
+export function matchesCircleFilters(circle, filters = {}) {
+  const day = filters.day || "all";
+  const hall = filters.hall || "all";
+  const unset = filters.unset || "all";
+  const status = statusOf(circle);
+  const isUnset = status !== "set" && status !== "absent";
+  if (unset === "unset" && !isUnset) return false;
+  if (day === "absent" && status !== "absent") return false;
+  if (["1", "2", "3", "4"].includes(String(day))) {
+    if (status !== "set" || String(circle.space?.day || "") !== String(day)) return false;
   }
-  return groups;
+  if (hall !== "all" && (status !== "set" || circle.space?.hall !== hall)) return false;
+  return true;
 }
