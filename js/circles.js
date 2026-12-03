@@ -132,7 +132,7 @@ export function mountCircleList(parent) {
   });
   parent.append(
     pageHead("サークル", h("a", { class: "btn", href: "#/circles/new", text: "サークルを追加" })),
-    eventSwitcher(),
+    eventSwitcher({ allowAdd: false }),
     h("p", { class: "help", text: "一覧には、そのサークルの本の写真を1枚出します。並びと配置は、上で選んだ回のものです。" }),
     sortBar,
     h("div", { class: "toolbar" }, [

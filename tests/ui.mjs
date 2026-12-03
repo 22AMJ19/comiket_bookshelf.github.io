@@ -71,7 +71,12 @@ function clickSort(label) {
     failures.push(`並び替え「${label}」がありません`);
     return;
   }
+  const rect = button.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  if (hit !== button) failures.push(`並び替え「${label}」の上に別の要素があります`);
   button.click();
+  const current = [...document.querySelectorAll(".sort button")].find((node) => node.textContent === label);
+  if (!current?.classList.contains("on")) failures.push(`並び替え「${label}」が選択状態になりません`);
 }
 
 async function imageFile() {
@@ -318,6 +323,9 @@ async function scenario() {
   show(mountCircleList);
   clickSort("何日目");
   expect("一覧の初期回", document.getElementById("event-switch")?.value || "", "C109");
+  if (document.getElementById("view").textContent.includes("別の回を追加")) {
+    failures.push("サークル一覧に別の回の追加があります");
+  }
   show(mountSettings);
   if ([...document.querySelectorAll("button")].some((node) => node.textContent.includes("ポップアップ"))) {
     failures.push("ポップアップで同期が残っています");

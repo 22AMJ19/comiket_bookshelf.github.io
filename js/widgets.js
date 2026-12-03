@@ -3,14 +3,14 @@ import { isDirty, setDirty } from "./router.js";
 import { store } from "./store.js";
 import { safeHttpUrl, xLabel } from "./util.js";
 
-export function eventSwitcher() {
+export function eventSwitcher({ allowAdd = true } = {}) {
   const current = store.selectedEvent();
   const select = h("select", { id: "event-switch", "aria-label": "表示するコミケ" });
   for (const name of store.eventNames()) {
     select.append(h("option", { value: name, text: name }));
   }
   select.value = current;
-  const add = h("input", {
+  const add = allowAdd ? h("input", {
     id: "event-add",
     placeholder: "C110",
     maxlength: "20",
@@ -18,7 +18,7 @@ export function eventSwitcher() {
     autocapitalize: "off",
     spellcheck: "false",
     "aria-label": "追加するコミケ",
-  });
+  }) : null;
 
   async function changeTo(name) {
     const next = String(name || "").trim();
@@ -49,16 +49,16 @@ export function eventSwitcher() {
       h("span", { text: "表示するコミケ" }),
       select,
     ]),
-    h("label", { class: "field" }, [
+    allowAdd ? h("label", { class: "field" }, [
       h("span", { text: "別の回を追加" }),
       add,
-    ]),
-    h("button", {
+    ]) : null,
+    allowAdd ? h("button", {
       type: "button",
       class: "btn secondary",
       text: "追加して表示",
       onclick: () => changeTo(add.value),
-    }),
+    }) : null,
   ]);
 }
 
