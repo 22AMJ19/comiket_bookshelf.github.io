@@ -1,0 +1,337 @@
+import { mountAuthorDetail, mountAuthorList } from "../js/authors.js";
+import { mountBookDetail, mountBookForm, mountBookList } from "../js/books.js";
+import { mountCircleDetail, mountCircleForm, mountCircleList } from "../js/circles.js";
+import { setDirty } from "../js/router.js";
+import { store } from "../js/store.js";
+import { formatSpace } from "../js/space.js";
+
+const failures = [];
+let unmount = () => {};
+
+function step(name) {
+  document.documentElement.dataset.step = name;
+}
+
+function show(mount, ...args) {
+  unmount();
+  const view = document.getElementById("view");
+  view.replaceChildren();
+  unmount = mount(view, ...args) || (() => {});
+}
+
+function expect(name, actual, expected) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    failures.push(`${name}: ${JSON.stringify(actual)} !== ${JSON.stringify(expected)}`);
+  }
+}
+
+function includes(name, text) {
+  const body = document.getElementById("view").innerText;
+  if (!body.includes(text)) failures.push(`${name}: 「${text}」が画面にありません`);
+}
+
+async function waitFor(pred, label, ms = 6000) {
+  const start = performance.now();
+  while (performance.now() - start < ms) {
+    if (pred()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  const toast = document.getElementById("toast")?.textContent || "";
+  failures.push(`timeout ${label}${toast ? ` / ${toast}` : ""}`);
+  return false;
+}
+
+async function wipe() {
+  for (const book of [...store.books]) {
+    if (book.title.startsWith("テスト")) await store.deleteBook(book.id);
+  }
+  for (const author of [...store.authors]) {
+    if (author.name.startsWith("テスト")) await store.deleteAuthor(author.id);
+  }
+  for (const circle of [...store.circles]) {
+    if (circle.name.startsWith("テスト")) await store.deleteCircle(circle.id);
+  }
+}
+
+function pasteText(node, text) {
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+  node.dispatchEvent(event);
+}
+
+function groupLabels() {
+  return [...document.querySelectorAll(".group-label")].map((node) => node.textContent.split("　")[0]);
+}
+
+function clickSort(label) {
+  const button = [...document.querySelectorAll(".sort button")].find((node) => node.textContent === label);
+  if (!button) {
+    failures.push(`並び替え「${label}」がありません`);
+    return;
+  }
+  button.click();
+}
+
+async function imageFile() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 90;
+  canvas.height = 140;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#b8432f";
+  context.fillRect(0, 0, 90, 140);
+  context.fillStyle = "#f7f1e6";
+  context.fillRect(22, 16, 48, 108);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return new File([blob], "cover.png", { type: "image/png" });
+}
+
+async function scenario() {
+  step("init");
+  await store.init();
+  await wipe();
+  await store.updateSettings({ eventName: "C109" });
+
+  const sidenav = getComputedStyle(document.querySelector(".sidenav")).display;
+  const tabbar = getComputedStyle(document.querySelector(".tabbar")).display;
+  if (window.innerWidth >= 880) {
+    expect("広い画面のサイドメニュー", sidenav, "flex");
+    expect("広い画面の下タブ", tabbar, "none");
+  } else {
+    expect("狭い画面のサイドメニュー", sidenav, "none");
+    expect("狭い画面の下タブ", tabbar, "grid");
+  }
+
+  step("east");
+  show(mountCircleForm);
+  document.getElementById("circle-name").value = "テスト東サークル";
+  document.getElementById("circle-comment").value = "朝一で並ぶ";
+  const raw = document.getElementById("space-raw");
+  pasteText(raw, "1日目(火)東7Ｇ25a");
+  expect("貼り付け後の原文", raw.value, "1日目(火)東7Ｇ25a");
+  expect("何日目", document.getElementById("space-day").value, "1");
+  expect("ホール", document.getElementById("space-hall").value, "東7");
+  expect("場所", document.getElementById("space-location").value, "G25");
+  expect("テーブル", document.getElementById("space-table").value, "a");
+  includes("配置プレビュー", "1日目 東7 G25a");
+
+  const authorSearch = document.getElementById("author-search");
+  authorSearch.value = "テスト作者";
+  authorSearch.dispatchEvent(new Event("input", { bubbles: true }));
+  const createAuthor = [...document.querySelectorAll(".suggest-item")].find((node) => node.textContent.includes("テスト作者"));
+  if (!createAuthor) failures.push("作者を作るボタンがありません");
+  else createAuthor.click();
+  const authorUrl = document.querySelector(".author-row input");
+  if (!authorUrl) failures.push("作者のURL欄がありません");
+  else {
+    authorUrl.value = "@comic_alice";
+    authorUrl.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  document.getElementById("circle-form").requestSubmit();
+  if (!await waitFor(() => store.circles.some((circle) => circle.name === "テスト東サークル"), "東サークルの保存")) return;
+  const east = store.circles.find((circle) => circle.name === "テスト東サークル");
+  expect("保存した配置", formatSpace(east.space), "1日目 東7 G25a");
+  expect("保存したコメント", east.comment, "朝一で並ぶ");
+  const alice = store.authors.find((author) => author.name === "テスト作者");
+  expect("作者のX", alice?.xUrl || "", "https://x.com/comic_alice");
+
+  show(mountCircleDetail, east.id);
+  includes("詳細の日", "1日目");
+  includes("詳細のホール", "東7");
+  includes("詳細の場所", "G25a");
+  includes("詳細のコメント", "朝一で並ぶ");
+  includes("詳細の作者", "テスト作者");
+  const xLink = [...document.querySelectorAll("a")].find((node) => node.textContent === "@comic_alice");
+  expect("Xリンク", xLink?.getAttribute("href") || "", "https://x.com/comic_alice");
+  expect("Xリンクの別タブ", xLink?.getAttribute("target") || "", "_blank");
+
+  step("west");
+  show(mountCircleForm);
+  document.getElementById("circle-name").value = "テスト西サークル";
+  document.querySelector('input[name="space-status"][value="set"]').click();
+  document.getElementById("space-day").value = "2";
+  document.getElementById("space-hall").value = "西4";
+  const location = document.getElementById("space-location");
+  const table = document.getElementById("space-table");
+  location.value = "A01a";
+  table.value = "b";
+  location.dispatchEvent(new Event("input", { bubbles: true }));
+  if (!document.getElementById("space-preview").classList.contains("warn")) {
+    failures.push("場所とテーブルの不一致を画面が知らせていません");
+  }
+  location.value = "Ａ01";
+  table.value = "ab";
+  location.dispatchEvent(new Event("input", { bubbles: true }));
+  includes("手入力プレビュー", "2日目 西4 A01ab");
+  const search = document.getElementById("author-search");
+  search.value = "テスト作者";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  const existing = [...document.querySelectorAll(".suggest-item")].find((node) => node.textContent === "テスト作者");
+  if (!existing) failures.push("既存の作者を選べません");
+  else existing.click();
+  document.getElementById("circle-form").requestSubmit();
+  if (!await waitFor(() => store.circles.some((circle) => circle.name === "テスト西サークル"), "西サークルの保存")) return;
+  const west = store.circles.find((circle) => circle.name === "テスト西サークル");
+  expect("西の配置", formatSpace(west.space), "2日目 西4 A01ab");
+  expect("作者は両方のサークル", store.circlesForAuthor(alice.id).map((circle) => circle.name).sort(), ["テスト東サークル", "テスト西サークル"]);
+
+  show(mountCircleForm);
+  document.getElementById("circle-name").value = "テスト欠席サークル";
+  document.getElementById("space-raw").value = "未参加";
+  document.getElementById("split-space").click();
+  expect("未参加ラジオ", document.querySelector('input[name="space-status"]:checked')?.value, "absent");
+  document.getElementById("circle-form").requestSubmit();
+  if (!await waitFor(() => store.circles.some((circle) => circle.name === "テスト欠席サークル"), "欠席サークルの保存")) return;
+
+  show(mountCircleForm);
+  document.getElementById("circle-name").value = "テスト未入力サークル";
+  document.getElementById("circle-comment").value = "まだわからない";
+  document.getElementById("circle-form").requestSubmit();
+  if (!await waitFor(() => store.circles.some((circle) => circle.name === "テスト未入力サークル"), "未入力サークルの保存")) return;
+
+  step("list");
+  show(mountCircleList);
+  clickSort("何日目");
+  expect("日の並び", groupLabels(), ["1日目", "2日目", "未参加", "未入力"]);
+  includes("一覧のコメント", "朝一で並ぶ");
+  clickSort("ホール");
+  expect("ホールの並び", groupLabels(), ["東7", "西4", "未参加", "未入力"]);
+  clickSort("未参加");
+  expect("未参加が先", groupLabels()[0], "未参加");
+  clickSort("未入力");
+  expect("未入力が先", groupLabels()[0], "未入力");
+  const filter = document.getElementById("circle-filter");
+  filter.value = "1";
+  filter.dispatchEvent(new Event("change", { bubbles: true }));
+  expect("1日目だけ", [...document.querySelectorAll(".row-title")].map((node) => node.textContent), ["テスト東サークル"]);
+  filter.value = "all";
+  filter.dispatchEvent(new Event("change", { bubbles: true }));
+  const listSearch = document.querySelector('input[type="search"]');
+  listSearch.value = "朝一";
+  listSearch.dispatchEvent(new Event("input", { bubbles: true }));
+  expect("コメント検索", [...document.querySelectorAll(".row-title")].map((node) => node.textContent), ["テスト東サークル"]);
+
+  step("book");
+  show(mountBookForm);
+  document.getElementById("book-title").value = "テスト本";
+  const circleSelect = document.getElementById("book-circle");
+  circleSelect.value = east.id;
+  circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  const checked = [...document.querySelectorAll("#book-authors input:checked")].map((node) => node.parentElement.textContent);
+  if (!checked.some((text) => text.includes("テスト作者"))) failures.push("サークルの作者が本に入っていません");
+  document.getElementById("book-new-author").value = "テスト追加作者";
+  document.getElementById("book-new-author-x").value = "@comic_bob";
+  [...document.querySelectorAll("button")].find((node) => node.textContent === "作者を追加")?.click();
+  const file = await imageFile();
+  const input = document.getElementById("book-photo");
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  input.files = transfer.files;
+  step("crop");
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  if (!await waitFor(() => document.getElementById("crop-use"), "トリミング画面")) return;
+  document.body.dispatchEvent(new ClipboardEvent("paste", {
+    clipboardData: (() => {
+      const data = new DataTransfer();
+      data.items.add(file);
+      return data;
+    })(),
+    bubbles: true,
+    cancelable: true,
+  }));
+  if (document.querySelectorAll(".crop-dialog").length !== 1) {
+    failures.push("トリミング中の貼り付けで、別のトリミングが開きました");
+  }
+  document.getElementById("crop-ratio").click();
+  document.getElementById("crop-use").click();
+  const preview = document.querySelector(".preview");
+  if (!await waitFor(() => preview.src && !preview.hidden, "トリミング後のプレビュー")) return;
+  document.getElementById("book-form").requestSubmit();
+  if (!await waitFor(() => store.books.some((book) => book.title === "テスト本"), "本の保存")) return;
+  const book = store.books.find((item) => item.title === "テスト本");
+  const eastAfter = store.getCircle(east.id);
+  const bob = store.authors.find((author) => author.name === "テスト追加作者");
+  expect("追加作者のX", bob?.xUrl || "", "https://x.com/comic_bob");
+  if (!eastAfter.authorIds.includes(bob?.id)) failures.push("本で作った作者がサークルに入っていません");
+  if (!book.photoId) failures.push("本の写真が保存されていません");
+
+  show(mountBookDetail, book.id);
+  if (!await waitFor(() => document.querySelector(".detail-photo img")?.src, "本の詳細写真")) return;
+  includes("本のタイトル", "テスト本");
+  includes("本のサークル", "テスト東サークル");
+  includes("本の作者", "テスト追加作者");
+
+  show(mountCircleList);
+  clickSort("何日目");
+  if (!await waitFor(() => document.querySelector(".cover img")?.src, "一覧の写真")) return;
+  const eastRow = [...document.querySelectorAll(".row")].find((node) => node.textContent.includes("テスト東サークル"));
+  if (!eastRow?.querySelector(".cover img")?.src) failures.push("サークル一覧の写真が1枚出ていません");
+
+  show(mountAuthorList);
+  if (!await waitFor(() => [...document.querySelectorAll(".row")].some((node) => node.textContent.includes("テスト作者") && node.querySelector(".cover img")?.src), "作者一覧の写真")) return;
+  show(mountAuthorDetail, alice.id);
+  includes("作者のサークル1", "テスト東サークル");
+  includes("作者のサークル2", "テスト西サークル");
+  includes("作者のX", "@comic_alice");
+  includes("作者の本", "テスト本");
+  const authorSpace = document.getElementById("view").innerText;
+  if (!authorSpace.includes("1日目 東7 G25a") || !authorSpace.includes("2日目 西4 A01ab")) {
+    failures.push("作者の詳細に、所属サークルの配置が出ていません");
+  }
+
+  const photoId = book.photoId;
+  await store.init();
+  const reloaded = store.books.find((item) => item.title === "テスト本");
+  expect("再読込後の写真", reloaded?.photoId || "", photoId);
+  expect("再読込後の配置", formatSpace(store.circles.find((circle) => circle.name === "テスト東サークル")?.space), "1日目 東7 G25a");
+
+  const doomed = await store.saveCircle({ name: "テスト削除用", authorIds: [] });
+  const kept = await store.saveBook({ title: "テスト残る本", circleId: doomed.id, authorIds: [] });
+  show(mountCircleDetail, doomed.id);
+  [...document.querySelectorAll("button")].find((node) => node.textContent === "このサークルを削除")?.click();
+  document.querySelector(".danger-solid")?.click();
+  if (!await waitFor(() => !store.getCircle(doomed.id), "サークル削除")) return;
+  const keptBook = store.getBook(kept.id);
+  expect("削除後も本は残る", Boolean(keptBook), true);
+  expect("本からサークルが外れる", keptBook?.circleId, null);
+  await store.deleteBook(kept.id);
+
+  show(mountBookList);
+  includes("本の一覧", "テスト本");
+  show(mountCircleList);
+  clickSort("何日目");
+}
+
+const params = new URLSearchParams(location.search);
+try {
+  await store.init();
+  if (params.get("cleanup") === "1") {
+    await wipe();
+    document.getElementById("view").textContent = "テストデータを削除しました";
+    document.title = "CLEAN";
+  } else if (params.get("show") === "1") {
+    show(mountCircleList);
+    document.title = store.circles.some((circle) => circle.name.startsWith("テスト")) ? "SHOW" : "EMPTY";
+  } else {
+    await scenario();
+  }
+} catch (error) {
+  failures.push(String(error?.stack || error));
+} finally {
+  setDirty(false);
+  if (!document.querySelector(".crop-dialog")) {
+    document.querySelectorAll(".modal").forEach((node) => node.remove());
+    document.body.classList.remove("modal-open");
+  }
+  if (!params.get("cleanup") && !params.get("show")) {
+    const result = document.getElementById("result");
+    if (failures.length) {
+      result.className = "error-block";
+      result.textContent = failures.join("\n");
+      document.title = "FAIL";
+    } else {
+      result.textContent = "PASS";
+      document.title = "PASS";
+    }
+  }
+}

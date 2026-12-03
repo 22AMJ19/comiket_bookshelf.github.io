@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>checks</title>
+</head>
+<body>
+  <pre id="out">running</pre>
+  <script type="module">
+    import "./space.test.mjs";
+    import "./merge.test.mjs";
+    import "./util.test.mjs";
+    import { run } from "./harness.mjs";
+
+    const result = await run();
+    const swUrl = new URL("../sw.js", import.meta.url);
+    const swText = await (await fetch(swUrl)).text();
+    const files = [...swText.matchAll(/"(\.\/[^"]*)"/g)].map((match) => match[1]);
+    const missing = [];
+    for (const file of files) {
+      const response = await fetch(new URL(file, swUrl));
+      if (!response.ok) missing.push(`${file} ${response.status}`);
+    }
+    const lines = [];
+    if (!result.ok) lines.push(...result.failures);
+    if (missing.length) lines.push(...missing.map((item) => `missing ${item}`));
+    const ok = result.ok && missing.length === 0;
+    document.getElementById("out").textContent = ok
+      ? `PASS ${result.passed} files ${files.length}`
+      : `FAIL\n${lines.join("\n")}`;
+    document.title = ok ? "PASS" : "FAIL";
+  </script>
+</body>
+</html>

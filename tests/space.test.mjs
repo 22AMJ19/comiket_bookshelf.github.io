@@ -1,0 +1,170 @@
+import { assert, test } from "./harness.mjs";
+import {
+  circleGroups,
+  formatSpace,
+  parseLocation,
+  parseSpace,
+} from "../js/space.js";
+
+function picked(result) {
+  return {
+    status: result.status,
+    day: result.day,
+    hall: result.hall,
+    block: result.block,
+    number: result.number,
+    table: result.table,
+  };
+}
+
+test("カタログ表記を日・ホール・場所・テーブルに分ける", () => {
+  assert.deepEqual(picked(parseSpace("1日目(火)東7Ｇ25a")), {
+    status: "set",
+    day: 1,
+    hall: "東7",
+    block: "G",
+    number: "25",
+    table: "a",
+  });
+});
+
+test("空白とカタカナの場所を分ける", () => {
+  assert.deepEqual(picked(parseSpace("1日目(土) 東1 イ28a")), {
+    status: "set",
+    day: 1,
+    hall: "東1",
+    block: "イ",
+    number: "28",
+    table: "a",
+  });
+});
+
+test("ホール表記と全角数字を分ける", () => {
+  assert.deepEqual(picked(parseSpace("東７ホール Ｉ45a")), {
+    status: "set",
+    day: null,
+    hall: "東7",
+    block: "I",
+    number: "45",
+    table: "a",
+  });
+});
+
+test("地区とブロックを含む文から配置だけ取る", () => {
+  assert.deepEqual(picked(parseSpace("火曜日 東地区 “ク”ブロック－23a (東１ホール)")), {
+    status: "set",
+    day: null,
+    hall: "東1",
+    block: "ク",
+    number: "23",
+    table: "a",
+  });
+  assert.ok(parseSpace("火曜日 東地区 “ク”ブロック－23a (東１ホール)").warnings.some((item) => item.includes("何日目")));
+});
+
+test("告知文の中の配置を、イベント番号と取り違えない", () => {
+  const text = "あなたのサークル「限界プラネタリウム」は、コミックマーケット109で「火曜日 西地区 “の”ブロック－43a (西１ホール)」に配置されました";
+  assert.deepEqual(picked(parseSpace(text)), {
+    status: "set",
+    day: null,
+    hall: "西1",
+    block: "の",
+    number: "43",
+    table: "a",
+  });
+});
+
+test("日の直後に場所が続く表記を分ける", () => {
+  assert.deepEqual(picked(parseSpace("1日目東ス17b")), {
+    status: "set",
+    day: 1,
+    hall: null,
+    block: "ス",
+    number: "17",
+    table: "b",
+  });
+});
+
+test("テーブルabと先行ゼロを残す", () => {
+  assert.deepEqual(picked(parseSpace("カ66ab")), {
+    status: "set",
+    day: null,
+    hall: null,
+    block: "カ",
+    number: "66",
+    table: "ab",
+  });
+  assert.deepEqual(picked(parseSpace("3日目(木)南2ま03b")), {
+    status: "set",
+    day: 3,
+    hall: "南2",
+    block: "ま",
+    number: "03",
+    table: "b",
+  });
+});
+
+test("未参加と空欄", () => {
+  assert.equal(parseSpace("未参加").status, "absent");
+  assert.equal(parseSpace("  参加しない  ").status, "absent");
+  assert.equal(parseSpace("").status, "empty");
+  assert.equal(parseSpace("ただのメモ").status, "empty");
+});
+
+test("候補外のホールは採用しない", () => {
+  const result = parseSpace("1日目東8A01a");
+  assert.equal(result.hall, null);
+  assert.equal(result.day, 1);
+  assert.equal(result.block, "A");
+  assert.equal(result.number, "01");
+  assert.equal(result.table, "a");
+});
+
+test("現行カタログにある西4も受ける", () => {
+  assert.equal(parseSpace("2日目西4Ａ01ab").hall, "西4");
+  assert.equal(parseSpace("2日目西4Ａ01ab").table, "ab");
+});
+
+test("場所欄の手入力", () => {
+  assert.deepEqual(parseLocation("ｇ25"), { block: "G", number: "25", table: null });
+  assert.deepEqual(parseLocation("イ28a"), { block: "イ", number: "28", table: "a" });
+  assert.equal(typeof parseLocation("東ホール").error, "string");
+});
+
+test("表示用の文言", () => {
+  assert.equal(formatSpace({ status: "unset" }), "未入力");
+  assert.equal(formatSpace({ status: "absent" }), "未参加");
+  assert.equal(formatSpace({ status: "set", day: 1, hall: "東7", block: "G", number: "25", table: "a" }), "1日目 東7 G25a");
+});
+
+test("サークル一覧は日、ホール、未参加、未入力で分かれる", () => {
+  const circles = [
+    circle("unset", { status: "unset" }, "う"),
+    circle("absent", { status: "absent" }, "あ"),
+    circle("d2", { status: "set", day: 2, hall: "東1", block: "ア", number: "1", table: "a" }, "い"),
+    circle("d1-west", { status: "set", day: 1, hall: "西1", block: "A", number: "2", table: "b" }, "え"),
+    circle("d1-east", { status: "set", day: 1, hall: "東7", block: "G", number: "10", table: "a" }, "お"),
+    circle("d1-early", { status: "set", day: 1, hall: "東7", block: "G", number: "2", table: "a" }, "か"),
+  ];
+
+  const byDay = circleGroups(circles, "day").map((group) => [group.label, group.items.map((item) => item.id)]);
+  assert.deepEqual(byDay, [
+    ["1日目", ["d1-early", "d1-east", "d1-west"]],
+    ["2日目", ["d2"]],
+    ["未参加", ["absent"]],
+    ["未入力", ["unset"]],
+  ]);
+
+  const byHall = circleGroups(circles, "hall").map((group) => group.label);
+  assert.deepEqual(byHall, ["東1", "東7", "西1", "未参加", "未入力"]);
+
+  const absentFirst = circleGroups(circles, "absent").map((group) => group.label);
+  assert.deepEqual(absentFirst, ["未参加", "配置あり", "未入力"]);
+
+  const unsetFirst = circleGroups(circles, "unset").map((group) => group.label);
+  assert.deepEqual(unsetFirst, ["未入力", "入力済み", "未参加"]);
+});
+
+function circle(id, space, name) {
+  return { id, name, space };
+}
