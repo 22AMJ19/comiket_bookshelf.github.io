@@ -70,6 +70,18 @@ export function field(label, control, help) {
   ]);
 }
 
+function markWide(image, node) {
+  const apply = () => {
+    if (!(image.naturalWidth > image.naturalHeight)) return;
+    node.classList.add("is-wide");
+    if (node.classList.contains("cover")) {
+      node.style.aspectRatio = `${image.naturalWidth} / ${image.naturalHeight}`;
+    }
+  };
+  if (image.complete && image.naturalWidth) apply();
+  else image.addEventListener("load", apply, { once: true });
+}
+
 export function coverNode(photoId, alt, className = "") {
   const node = h("div", { class: `cover ${className}`.trim() });
   if (!photoId) {
@@ -81,8 +93,10 @@ export function coverNode(photoId, alt, className = "") {
   node.append(image);
   store.photoUrl(photoId).then((url) => {
     if (!node.isConnected) return;
-    if (url) image.src = url;
-    else node.classList.add("is-empty");
+    if (url) {
+      image.src = url;
+      markWide(image, node);
+    } else node.classList.add("is-empty");
   });
   return node;
 }
@@ -91,7 +105,7 @@ export function bookGrid(items, emptyText) {
   if (!items.length) return h("p", { class: "empty", text: emptyText || "関連する本はまだありません" });
   return h("ul", { class: "book-grid" }, items.map((book) => h("li", {}, [
     h("a", { class: "book-card", href: `#/books/${book.id}` }, [
-      coverNode(book.photoId, book.title),
+      coverNode(book.photoId || book.photoIds?.[0], book.title),
       h("span", { class: "book-title", text: book.title }),
       h("span", { class: "book-sub", text: store.getCircle(book.circleId)?.name || "サークル未設定" }),
     ]),
@@ -139,25 +153,40 @@ export function openLightbox(url, alt) {
 }
 
 export function photoFrame(photoId, alt) {
-  const frame = h("div", { class: "detail-photo" });
-  if (!photoId) {
-    frame.append(h("p", { class: "muted", text: "表紙なし" }));
-    return frame;
+  return photoGallery(photoId ? [photoId] : [], alt);
+}
+
+export function photoGallery(photoIds, alt) {
+  const ids = [...(Array.isArray(photoIds) ? photoIds : [])].filter(Boolean);
+  const group = h("div", { class: "detail-photos" });
+  if (!ids.length) {
+    group.append(h("p", { class: "muted", text: "写真なし" }));
+    return group;
   }
-  store.photoUrl(photoId).then((url) => {
-    if (!frame.isConnected) return;
-    frame.replaceChildren();
-    if (!url) {
-      frame.append(h("p", { class: "muted", text: "表紙なし" }));
-      return;
+  ids.forEach((photoId, index) => {
+    const frame = h("figure", { class: "detail-photo" });
+    if (ids.length > 1) {
+      frame.append(h("figcaption", { class: "help", text: index === 0 ? "表紙" : `おまけ${index}` }));
     }
-    const image = h("img", { src: url, alt: alt || "本の写真" });
-    frame.append(h("button", {
+    const button = h("button", {
       type: "button",
       class: "photo-button",
-      "aria-label": "写真を大きく表示",
-      onclick: () => openLightbox(url, alt),
-    }, [image]));
+      "aria-label": index === 0 ? "表紙を大きく表示" : `おまけ${index}を大きく表示`,
+    });
+    const image = h("img", { alt: alt || "本の写真" });
+    button.append(image);
+    frame.append(button);
+    group.append(frame);
+    store.photoUrl(photoId).then((url) => {
+      if (!frame.isConnected) return;
+      if (!url) {
+        button.replaceWith(h("p", { class: "muted", text: "写真なし" }));
+        return;
+      }
+      image.src = url;
+      markWide(image, button);
+      button.addEventListener("click", () => openLightbox(url, image.alt));
+    });
   });
-  return frame;
+  return group;
 }

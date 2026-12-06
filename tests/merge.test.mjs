@@ -135,6 +135,94 @@ test("同じ回は、その回の更新時刻が新しい配置を残す", () =>
   assert.equal(merged.circles[0].events.C109.comment, "新しい配置");
 });
 
+test("本の複数写真は、新しい側の枚数を残す", () => {
+  const merged = mergeLibraries(
+    {
+      circles: [],
+      authors: [],
+      books: [{ id: "b", title: "local", updatedAt: "2026-02-01T00:00:00.000Z", photoId: "p1" }],
+      photos: [],
+      tombstones: [],
+    },
+    {
+      circles: [],
+      authors: [],
+      books: [{
+        id: "b",
+        title: "remote",
+        updatedAt: "2026-03-01T00:00:00.000Z",
+        photoIds: ["p1", "p2"],
+        photoId: "p1",
+      }],
+      photos: [],
+      tombstones: [],
+    },
+  );
+  assert.equal(merged.books[0].title, "remote");
+  assert.deepEqual(merged.books[0].photoIds, ["p1", "p2"]);
+  assert.equal(merged.books[0].photoId, "p1");
+});
+
+test("古いphotoIdだけでは、後から足した写真を消さない", () => {
+  const merged = mergeLibraries(
+    {
+      circles: [],
+      authors: [],
+      books: [{ id: "b", title: "newer-legacy", updatedAt: "2026-04-01T00:00:00.000Z", photoId: "p1" }],
+      photos: [],
+      tombstones: [],
+    },
+    {
+      circles: [],
+      authors: [],
+      books: [{
+        id: "b",
+        title: "older-multi",
+        updatedAt: "2026-03-01T00:00:00.000Z",
+        photoIds: ["p1", "p2"],
+        photoId: "p1",
+      }],
+      photos: [],
+      tombstones: [],
+    },
+  );
+  assert.equal(merged.books[0].title, "newer-legacy");
+  assert.deepEqual(merged.books[0].photoIds, ["p1", "p2"]);
+});
+
+test("写真を外した本は、明示した枚数だけ残す", () => {
+  const merged = mergeLibraries(
+    {
+      circles: [],
+      authors: [],
+      books: [{
+        id: "b",
+        title: "trimmed",
+        updatedAt: "2026-05-01T00:00:00.000Z",
+        photoIds: ["p2"],
+        photoId: "p2",
+      }],
+      photos: [],
+      tombstones: [],
+    },
+    {
+      circles: [],
+      authors: [],
+      books: [{
+        id: "b",
+        title: "old",
+        updatedAt: "2026-04-01T00:00:00.000Z",
+        photoIds: ["p1", "p2"],
+        photoId: "p1",
+      }],
+      photos: [],
+      tombstones: [],
+    },
+  );
+  assert.deepEqual(merged.books[0].photoIds, ["p2"]);
+  assert.equal(merged.books[0].photoId, "p2");
+});
+
 test("同じ写真で手元が新しければ、既存のDriveファイルを上書きする", () => {
   const merged = mergeLibraries(
     {

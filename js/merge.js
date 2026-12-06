@@ -133,6 +133,32 @@ export function mergePrefs(local, remote) {
   };
 }
 
+function uniqueIds(ids) {
+  const seen = new Set();
+  const out = [];
+  for (const id of ids || []) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+export function photoIdsOf(book) {
+  if (!book) return [];
+  if (Array.isArray(book.photoIds)) return uniqueIds(book.photoIds);
+  return uniqueIds(book.photoId ? [book.photoId] : []);
+}
+
+// 新しい側が photoIds を持っていればその枚数を信じる。古い photoId だけなら、もう一方のおまけを残す。
+export function mergeBookPhotos(local, remote, winner) {
+  const other = winner === local ? remote : local;
+  const ids = Array.isArray(winner?.photoIds)
+    ? photoIdsOf(winner)
+    : uniqueIds([...photoIdsOf(winner), ...photoIdsOf(other)]);
+  return { ...winner, photoIds: ids, photoId: ids[0] || null };
+}
+
 export function mergeLibraries(local, remote) {
   const tombs = [...(local.tombstones || []), ...(remote.tombstones || [])];
   const circles = mergeRecords(local.circles, remote.circles, tombs, "circles", (localCircle, remoteCircle, winner) => ({
@@ -140,12 +166,15 @@ export function mergeLibraries(local, remote) {
     events: mergeEventMaps(eventsForMerge(remoteCircle), eventsForMerge(localCircle)),
   }));
   const authors = mergeRecords(local.authors, remote.authors, tombs, "authors");
-  const books = mergeRecords(local.books, remote.books, tombs, "books");
+  const books = mergeRecords(local.books, remote.books, tombs, "books", mergeBookPhotos);
   const photos = mergePhotos(local.photos, remote.photos, tombs);
   return {
     circles: circles.records,
     authors: authors.records,
-    books: books.records,
+    books: books.records.map((book) => {
+      const photoIds = photoIdsOf(book);
+      return { ...book, photoIds, photoId: photoIds[0] || null };
+    }),
     photos: photos.records,
     tombstones: [
       ...circles.tombstones,

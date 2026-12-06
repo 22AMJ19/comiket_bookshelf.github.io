@@ -1,6 +1,6 @@
 import { getAll, getOne, metaGet, metaSet, openDB, transactionDone } from "./db.js";
 import { canonicalEvent, chosenEvent, DEFAULT_EVENT, listEvents, normalizeKnown } from "./events.js";
-import { emptyLibrary, isLibrary, mergeLibraries } from "./merge.js";
+import { emptyLibrary, isLibrary, mergeLibraries, photoIdsOf } from "./merge.js";
 import { emptySpace, HALLS } from "./space.js";
 import { normalizeUrl, now, uid } from "./util.js";
 
@@ -202,6 +202,21 @@ function knownAuthorIds(ids) {
   return [...new Set((ids || []).filter((id) => have.has(id)))];
 }
 
+function rememberBook(book) {
+  const photoIds = photoIdsOf(book);
+  return {
+    ...book,
+    id: book.id,
+    title: book.title || "",
+    circleId: book.circleId || null,
+    authorIds: Array.isArray(book.authorIds) ? book.authorIds : [],
+    photoIds,
+    photoId: photoIds[0] || null,
+    createdAt: book.createdAt || book.updatedAt || now(),
+    updatedAt: book.updatedAt || now(),
+  };
+}
+
 async function init() {
   const [circleRows, authorRows, bookRows, photoRows, savedSettings, savedTombs] = await Promise.all([
     getAll("circles"),
@@ -222,15 +237,7 @@ async function init() {
   settings.eventName = canonicalEvent(settings.eventName) || "";
   settings.knownEvents = normalizeKnown(settings.knownEvents);
   circles = materializeCircles(circleRows);
-  books = asList(bookRows).map((book) => ({
-    id: book.id,
-    title: book.title || "",
-    circleId: book.circleId || null,
-    authorIds: Array.isArray(book.authorIds) ? book.authorIds : [],
-    photoId: book.photoId || null,
-    createdAt: book.createdAt || book.updatedAt || now(),
-    updatedAt: book.updatedAt || now(),
-  }));
+  books = asList(bookRows).map(rememberBook);
   photos = asList(photoRows).map((photo) => ({
     id: photo.id,
     updatedAt: photo.updatedAt || now(),
@@ -269,11 +276,11 @@ function circlesForAuthor(id) {
 }
 
 function coverForCircle(id) {
-  return booksForCircle(id).find((book) => book.photoId)?.photoId || null;
+  return booksForCircle(id).map((book) => photoIdsOf(book)[0] || null).find(Boolean) || null;
 }
 
 function coverForAuthor(id) {
-  return booksForAuthor(id).find((book) => book.photoId)?.photoId || null;
+  return booksForAuthor(id).map((book) => photoIdsOf(book)[0] || null).find(Boolean) || null;
 }
 
 async function photoUrl(id) {
@@ -373,8 +380,16 @@ async function saveCircle(input) {
   return record;
 }
 
-function photoUnused(photoId, exceptBookId, nextBooks) {
-  return !nextBooks.some((book) => book.id !== exceptBookId && book.photoId === photoId);
+function bookStillUses(photoId, exceptBookId) {
+  return books.some((book) => book.id !== exceptBookId && photoIdsOf(book).includes(photoId));
+}
+
+function slotsOf(input, photoFile, existing) {
+  if (Array.isArray(input.photos)) return input.photos;
+  if (photoFile?.blob) return [{ file: photoFile }];
+  if (input.removePhoto) return [];
+  const photoId = input.photoId || existing?.photoId || null;
+  return photoId ? [{ photoId }] : [];
 }
 
 async function saveBook(input, photoFile) {
@@ -382,73 +397,58 @@ async function saveBook(input, photoFile) {
   if (!title) throw new Error("タイトルを入力してください");
   const stamp = now();
   const existing = input.id ? getBook(input.id) : null;
-  let photoId = input.photoId || existing?.photoId || null;
+  const previousIds = photoIdsOf(existing);
   const puts = [];
-  const deletes = [];
-  let nextPhotos = photos;
-  if (photoFile?.blob) {
-    const created = {
-      id: uid(),
-      blob: photoFile.blob,
-      width: photoFile.width || null,
-      height: photoFile.height || null,
-      updatedAt: stamp,
-      driveFileId: null,
-    };
-    puts.push(created);
-    const previous = photoId;
-    photoId = created.id;
-    nextPhotos = [
-      ...photos,
-      {
+  const photoIds = [];
+  let nextPhotos = photos.map((photo) => ({ ...photo }));
+  for (const slot of slotsOf(input, photoFile, existing)) {
+    if (slot?.file?.blob) {
+      const created = {
+        id: uid(),
+        blob: slot.file.blob,
+        width: slot.file.width || null,
+        height: slot.file.height || null,
+        updatedAt: stamp,
+        driveFileId: null,
+      };
+      puts.push(created);
+      photoIds.push(created.id);
+      nextPhotos.push({
         id: created.id,
         updatedAt: stamp,
         driveFileId: null,
         width: created.width,
         height: created.height,
         hasBlob: true,
-      },
-    ];
-    if (previous) {
-      const still = books.some((book) => book.id !== existing?.id && book.photoId === previous);
-      if (!still) {
-        deletes.push(previous);
-        nextPhotos = nextPhotos.filter((photo) => photo.id !== previous);
-        const old = photos.find((photo) => photo.id === previous);
-        tombstones = [
-          ...tombstones,
-          { type: "photos", id: previous, deletedAt: stamp, driveFileId: old?.driveFileId || null },
-        ];
-      }
-    }
-  } else if (input.removePhoto && photoId) {
-    const previous = photoId;
-    photoId = null;
-    if (photoUnused(previous, existing?.id, books)) {
-      deletes.push(previous);
-      nextPhotos = photos.filter((photo) => photo.id !== previous);
-      const old = photos.find((photo) => photo.id === previous);
-      tombstones = [
-        ...tombstones,
-        { type: "photos", id: previous, deletedAt: stamp, driveFileId: old?.driveFileId || null },
-      ];
+      });
+    } else if (slot?.photoId && !photoIds.includes(slot.photoId)) {
+      photoIds.push(slot.photoId);
     }
   }
+  const deletes = [];
+  let nextTombs = tombstones.slice();
+  for (const id of previousIds) {
+    if (photoIds.includes(id) || bookStillUses(id, existing?.id)) continue;
+    deletes.push(id);
+    nextPhotos = nextPhotos.filter((photo) => photo.id !== id);
+    const old = photos.find((photo) => photo.id === id);
+    nextTombs.push({ type: "photos", id, deletedAt: stamp, driveFileId: old?.driveFileId || null });
+  }
   const circleId = input.circleId && getCircle(input.circleId) ? input.circleId : null;
-  const record = {
+  const record = rememberBook({
     id: existing?.id || uid(),
     title,
     circleId,
     authorIds: knownAuthorIds(input.authorIds),
-    photoId,
+    photoIds,
     createdAt: existing?.createdAt || stamp,
     updatedAt: stamp,
-  };
+  });
   const nextBooks = existing
     ? books.map((book) => (book.id === record.id ? record : book))
     : [...books, record];
   await writeCore(
-    { circles, authors, books: nextBooks, tombstones, settings, photos: nextPhotos },
+    { circles, authors, books: nextBooks, tombstones: nextTombs, settings, photos: nextPhotos },
     { puts, deletes },
   );
   return record;
@@ -498,14 +498,12 @@ async function deleteBook(id) {
   const deletes = [];
   let nextPhotos = photos;
   let nextTombs = [...tombstones, { type: "books", id, deletedAt: stamp }];
-  if (book.photoId && photoUnused(book.photoId, id, books)) {
-    deletes.push(book.photoId);
-    const old = photos.find((photo) => photo.id === book.photoId);
-    nextPhotos = photos.filter((photo) => photo.id !== book.photoId);
-    nextTombs = [
-      ...nextTombs,
-      { type: "photos", id: book.photoId, deletedAt: stamp, driveFileId: old?.driveFileId || null },
-    ];
+  for (const photoId of photoIdsOf(book)) {
+    if (books.some((item) => item.id !== id && photoIdsOf(item).includes(photoId))) continue;
+    deletes.push(photoId);
+    const old = photos.find((photo) => photo.id === photoId);
+    nextPhotos = nextPhotos.filter((photo) => photo.id !== photoId);
+    nextTombs.push({ type: "photos", id: photoId, deletedAt: stamp, driveFileId: old?.driveFileId || null });
   }
   await writeCore(
     {
@@ -630,12 +628,13 @@ async function commitSync(library, drive) {
     lastSyncError: "",
   };
   const nextCircles = materializeCircles(library.circles, nextSettings);
+  const nextBooks = asList(library.books).map(rememberBook);
   const db = await openDB();
   const tx = db.transaction(["circles", "authors", "books", "photos", "meta"], "readwrite");
   for (const name of ["circles", "authors", "books"]) tx.objectStore(name).clear();
   for (const item of nextCircles) tx.objectStore("circles").put(item);
   for (const item of library.authors) tx.objectStore("authors").put(item);
-  for (const item of library.books) tx.objectStore("books").put(item);
+  for (const item of nextBooks) tx.objectStore("books").put(item);
   const photoStore = tx.objectStore("photos");
   photoStore.clear();
   for (const photo of puts) photoStore.put(photo);
@@ -644,7 +643,7 @@ async function commitSync(library, drive) {
   await transactionDone(tx);
   circles = nextCircles;
   authors = library.authors;
-  books = library.books;
+  books = nextBooks;
   photos = nextPhotos;
   tombstones = library.tombstones || [];
   settings = nextSettings;
@@ -737,12 +736,13 @@ async function importBundle(data, { replace = false } = {}) {
       lastSyncError: "",
     };
     const nextCircles = materializeCircles(data.circles, nextSettings);
+    const nextBooks = asList(data.books).map(rememberBook);
     const db = await openDB();
     const tx = db.transaction(["circles", "authors", "books", "photos", "meta"], "readwrite");
     for (const name of ["circles", "authors", "books", "photos"]) tx.objectStore(name).clear();
     for (const item of nextCircles) tx.objectStore("circles").put(item);
     for (const item of asList(data.authors)) tx.objectStore("authors").put(item);
-    for (const item of asList(data.books)) tx.objectStore("books").put(item);
+    for (const item of nextBooks) tx.objectStore("books").put(item);
     for (const photo of puts) tx.objectStore("photos").put(photo);
     tx.objectStore("meta").put(asList(data.tombstones), "tombstones");
     tx.objectStore("meta").put(nextSettings, "settings");
@@ -750,7 +750,7 @@ async function importBundle(data, { replace = false } = {}) {
     for (const photo of photos) dropUrl(photo.id);
     circles = nextCircles;
     authors = asList(data.authors);
-    books = asList(data.books);
+    books = nextBooks;
     photos = nextPhotos;
     tombstones = asList(data.tombstones);
     settings = nextSettings;

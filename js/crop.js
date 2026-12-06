@@ -69,10 +69,11 @@ export function openCropper(file) {
       const dialog = h("div", { class: "modal", role: "dialog", "aria-modal": "true" }, [
         h("div", { class: "dialog crop-dialog" }, [
           h("h2", { text: "写真をトリミング" }),
-          h("p", { class: "help", text: "枠を動かして、残す範囲を決めます。そのままだと写真全体を使います。" }),
+          h("p", { class: "help", text: "枠を動かして、残す範囲を決めます。縦長でも横長でも、そのままで保存できます。" }),
           stage,
           h("div", { class: "dialog-actions" }, [
             h("button", { type: "button", class: "btn secondary", id: "crop-ratio", text: "2:3にする" }),
+            h("button", { type: "button", class: "btn secondary", id: "crop-wide", text: "3:2にする" }),
             h("button", { type: "button", class: "btn secondary", id: "crop-full", text: "全体" }),
             h("button", { type: "button", class: "btn", id: "crop-use", text: "この範囲で使う" }),
             h("button", { type: "button", class: "btn ghost", id: "crop-cancel", text: "やめる" }),
@@ -180,6 +181,7 @@ export function openCropper(file) {
       box.addEventListener("pointercancel", endDrag);
 
       dialog.querySelector("#crop-ratio").addEventListener("click", () => setAspect(2 / 3));
+      dialog.querySelector("#crop-wide").addEventListener("click", () => setAspect(3 / 2));
       dialog.querySelector("#crop-full").addEventListener("click", () => {
         crop = { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
         position();

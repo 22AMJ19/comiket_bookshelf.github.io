@@ -63,3 +63,10 @@ export function safeHttpUrl(value) {
 export function compareJa(a, b) {
   return String(a || "").localeCompare(String(b || ""), "ja");
 }
+
+// 空の検索はすべて一致。文字は先頭だけを見る（AA なら AAA、AAB）。
+export function matchesPrefix(name, query) {
+  const needle = String(query || "").trim().toLocaleLowerCase("ja");
+  if (!needle) return true;
+  return String(name || "").toLocaleLowerCase("ja").startsWith(needle);
+}

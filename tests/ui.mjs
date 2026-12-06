@@ -65,6 +65,31 @@ function titles() {
   return [...document.querySelectorAll(".row-title")].map((node) => node.textContent);
 }
 
+function circleOptionLabels() {
+  return [...document.querySelectorAll("#book-circle-list [role='option']")].map((node) => node.textContent);
+}
+
+function typeCircle(query) {
+  const input = document.getElementById("book-circle");
+  if (!input) {
+    failures.push("サークルの入力欄がありません");
+    return [];
+  }
+  input.focus();
+  input.value = query;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  return circleOptionLabels();
+}
+
+function chooseCircle(label) {
+  const option = [...document.querySelectorAll("#book-circle-list [role='option']")].find((node) => node.textContent === label);
+  if (!option) {
+    failures.push(`サークル候補に「${label}」がありません`);
+    return;
+  }
+  option.click();
+}
+
 function setFilter(id, value) {
   const select = document.getElementById(id);
   if (!select) {
@@ -86,6 +111,17 @@ async function imageFile() {
   context.fillRect(22, 16, 48, 108);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   return new File([blob], "cover.png", { type: "image/png" });
+}
+
+async function wideImageFile() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 200;
+  canvas.height = 80;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#245c32";
+  context.fillRect(0, 0, 200, 80);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return new File([blob], "extra.png", { type: "image/png" });
 }
 
 async function scenario() {
@@ -221,26 +257,56 @@ async function scenario() {
 
   step("book");
   await store.saveAuthor({ name: "テスト西だけの作者", xUrl: "", circleIds: [west.id] });
+  for (const name of ["テストAAA", "テストAAB", "テストAAC", "テストAAD", "テストBAA"]) {
+    await store.saveCircle({ name, authorIds: [] });
+  }
   show(mountBookForm);
   if (document.querySelector("#book-authors input")) failures.push("サークル未選択なのに作者が表示されています");
   document.getElementById("book-title").value = "テスト本";
-  const circleSelect = document.getElementById("book-circle");
-  circleSelect.value = east.id;
-  circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  const emptyCircle = typeCircle("");
+  if (!emptyCircle.includes("未設定") || !emptyCircle.includes("新しく作る…")) {
+    failures.push("未設定か、新しく作るが候補にありません");
+  }
+  const listed = typeCircle("テストAA");
+  expect(
+    "AAで始まるサークル",
+    listed.filter((text) => text.startsWith("テスト")),
+    ["テストAAA", "テストAAB", "テストAAC", "テストAAD"],
+  );
+  if (listed.includes("テストBAA") || listed.includes("テスト東サークル")) {
+    failures.push("先頭が違うサークルが候補に入っています");
+  }
+  typeCircle("テスト東");
+  chooseCircle("テスト東サークル");
   const eastLabels = [...document.querySelectorAll("#book-authors .check span")].map((node) => node.textContent);
   if (!eastLabels.some((text) => text.includes("テスト作者"))) failures.push("選んだサークルの作者が表示されていません");
   if (eastLabels.some((text) => text.includes("テスト西だけの作者"))) failures.push("ほかのサークルの作者が表示されています");
-  circleSelect.value = west.id;
-  circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  typeCircle("テスト西");
+  chooseCircle("テスト西サークル");
   const westLabels = [...document.querySelectorAll("#book-authors .check span")].map((node) => node.textContent);
   if (!westLabels.some((text) => text.includes("テスト西だけの作者"))) failures.push("切り替えたサークルの作者が表示されていません");
-  circleSelect.value = east.id;
-  circleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  typeCircle("テスト東");
+  chooseCircle("テスト東サークル");
   const checked = [...document.querySelectorAll("#book-authors input:checked")].map((node) => node.parentElement.textContent);
   if (!checked.some((text) => text.includes("テスト作者"))) failures.push("サークルの作者が本に入っていません");
+  document.getElementById("book-new-author").value = "テスト不正作者";
+  document.getElementById("book-new-author-x").value = "javascript:alert(1)";
+  [...document.querySelectorAll("button")].find((node) => node.textContent === "作者を追加")?.click();
+  const authorError = document.getElementById("book-author-error");
+  if (!authorError || authorError.hidden || !authorError.textContent.includes("https://x.com")) {
+    failures.push(`不正なURLの説明がありません: ${authorError?.textContent || ""}`);
+  }
+  if ([...document.querySelectorAll("#book-authors .check span")].some((node) => node.textContent.includes("テスト不正作者"))) {
+    failures.push("不正なURLの作者が追加されています");
+  }
+  const saveButton = [...document.querySelectorAll("#book-form button")].find((node) => node.textContent === "保存");
+  const nextButton = [...document.querySelectorAll("#book-form button")].find((node) => node.textContent === "保存して次を登録");
+  if (!saveButton || saveButton.disabled) failures.push("保存ボタンが押せません");
+  if (!nextButton || nextButton.disabled) failures.push("保存して次を登録ボタンが押せません");
   document.getElementById("book-new-author").value = "テスト追加作者";
   document.getElementById("book-new-author-x").value = "@comic_bob";
   [...document.querySelectorAll("button")].find((node) => node.textContent === "作者を追加")?.click();
+  if (!document.getElementById("book-author-error")?.hidden) failures.push("正しいURLなのにエラーが残っています");
   const file = await imageFile();
   const input = document.getElementById("book-photo");
   const transfer = new DataTransfer();
@@ -263,8 +329,23 @@ async function scenario() {
   }
   document.getElementById("crop-ratio").click();
   document.getElementById("crop-use").click();
-  const preview = document.querySelector(".preview");
-  if (!await waitFor(() => preview.src && !preview.hidden, "トリミング後のプレビュー")) return;
+  if (!await waitFor(() => {
+    const node = document.querySelector(".photo-slot img");
+    return node && node.src && !node.hidden;
+  }, "トリミング後のプレビュー")) return;
+  const wide = await wideImageFile();
+  const wideInput = document.getElementById("book-photo");
+  const wideTransfer = new DataTransfer();
+  wideTransfer.items.add(wide);
+  wideInput.files = wideTransfer.files;
+  wideInput.dispatchEvent(new Event("change", { bubbles: true }));
+  if (!await waitFor(() => document.getElementById("crop-wide"), "横長のトリミング")) return;
+  document.getElementById("crop-full").click();
+  document.getElementById("crop-use").click();
+  if (!await waitFor(() => document.querySelectorAll(".photo-slot img").length === 2, "写真が2枚")) return;
+  includes("おまけ", "おまけ");
+  const shots = [...document.querySelectorAll(".photo-slot img")];
+  if (!await waitFor(() => shots.some((img) => img.naturalWidth > img.naturalHeight), "横長のプレビュー")) return;
   document.getElementById("book-form").requestSubmit();
   if (!await waitFor(() => store.books.some((book) => book.title === "テスト本"), "本の保存")) return;
   const book = store.books.find((item) => item.title === "テスト本");
@@ -272,10 +353,12 @@ async function scenario() {
   const bob = store.authors.find((author) => author.name === "テスト追加作者");
   expect("追加作者のX", bob?.xUrl || "", "https://x.com/comic_bob");
   if (!eastAfter.authorIds.includes(bob?.id)) failures.push("本で作った作者がサークルに入っていません");
-  if (!book.photoId) failures.push("本の写真が保存されていません");
+  if (!book.photoIds || book.photoIds.length !== 2) failures.push("本の写真が2枚保存されていません");
+  expect("表紙は1枚目", book.photoId, book.photoIds?.[0] || "");
 
   show(mountBookDetail, book.id);
-  if (!await waitFor(() => document.querySelector(".detail-photo img")?.src, "本の詳細写真")) return;
+  if (!await waitFor(() => document.querySelectorAll(".detail-photo img").length === 2, "本の詳細写真")) return;
+  if (!await waitFor(() => [...document.querySelectorAll(".detail-photo img")].some((img) => img.naturalWidth > img.naturalHeight), "詳細の横長写真")) return;
   includes("本のタイトル", "テスト本");
   includes("本のサークル", "テスト東サークル");
   includes("本の作者", "テスト追加作者");
@@ -297,10 +380,11 @@ async function scenario() {
     failures.push("作者の詳細に、所属サークルの配置が出ていません");
   }
 
-  const photoId = book.photoId;
+  const photoIds = book.photoIds;
   await store.init();
   const reloaded = store.books.find((item) => item.title === "テスト本");
-  expect("再読込後の写真", reloaded?.photoId || "", photoId);
+  expect("再読込後の写真", reloaded?.photoIds || [], photoIds);
+  expect("再読込後の表紙", reloaded?.photoId || "", photoIds[0]);
   expect("再読込後の配置", formatSpace(store.circles.find((circle) => circle.name === "テスト東サークル")?.space), "1日目 東7 G25a");
 
   const doomed = await store.saveCircle({ name: "テスト削除用", authorIds: [] });
