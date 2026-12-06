@@ -262,6 +262,27 @@ async function scenario() {
   }
   show(mountBookForm);
   if (document.querySelector("#book-authors input")) failures.push("サークル未選択なのに作者が表示されています");
+  typeCircle("テスト東");
+  chooseCircle("テスト東サークル");
+  const touched = document.querySelector("#book-authors input");
+  if (!touched) failures.push("東サークルの作者チェックがありません");
+  else {
+    touched.click();
+    touched.click();
+  }
+  if (!document.querySelector("#book-authors input:checked")) failures.push("作者のチェックを戻せていません");
+  typeCircle("");
+  chooseCircle("新しく作る…");
+  const leftover = [...document.querySelectorAll("#book-authors .check span")].map((node) => node.textContent);
+  if (leftover.some((text) => text.includes("テスト作者"))) {
+    failures.push("新しく作るあとに前のサークルの作者が残っています");
+  }
+  const newCircleName = document.getElementById("book-circle-name");
+  if (!newCircleName || newCircleName.closest("[hidden]")) failures.push("新しいサークル名の入力が出ていません");
+  includes("新しいサークルの案内", "新しいサークルには、下から作者を追加できます。");
+
+  show(mountBookForm);
+  if (document.querySelector("#book-authors input")) failures.push("作り直し後も作者が表示されています");
   document.getElementById("book-title").value = "テスト本";
   const emptyCircle = typeCircle("");
   if (!emptyCircle.includes("未設定") || !emptyCircle.includes("新しく作る…")) {
@@ -303,6 +324,11 @@ async function scenario() {
   const nextButton = [...document.querySelectorAll("#book-form button")].find((node) => node.textContent === "保存して次を登録");
   if (!saveButton || saveButton.disabled) failures.push("保存ボタンが押せません");
   if (!nextButton || nextButton.disabled) failures.push("保存して次を登録ボタンが押せません");
+  document.getElementById("book-form").requestSubmit();
+  if (store.books.some((book) => book.title === "テスト本")) failures.push("不正なURLのまま保存できてしまいました");
+  if (!document.getElementById("book-author-error")?.textContent.includes("https://x.com")) {
+    failures.push("保存時に不正なURLの説明がありません");
+  }
   document.getElementById("book-new-author").value = "テスト追加作者";
   document.getElementById("book-new-author-x").value = "@comic_bob";
   [...document.querySelectorAll("button")].find((node) => node.textContent === "作者を追加")?.click();
@@ -346,13 +372,19 @@ async function scenario() {
   includes("おまけ", "おまけ");
   const shots = [...document.querySelectorAll(".photo-slot img")];
   if (!await waitFor(() => shots.some((img) => img.naturalWidth > img.naturalHeight), "横長のプレビュー")) return;
+  document.getElementById("book-new-author").value = "テスト保存作者";
+  document.getElementById("book-new-author-x").value = "@comic_carol";
   document.getElementById("book-form").requestSubmit();
   if (!await waitFor(() => store.books.some((book) => book.title === "テスト本"), "本の保存")) return;
   const book = store.books.find((item) => item.title === "テスト本");
   const eastAfter = store.getCircle(east.id);
   const bob = store.authors.find((author) => author.name === "テスト追加作者");
+  const carol = store.authors.find((author) => author.name === "テスト保存作者");
   expect("追加作者のX", bob?.xUrl || "", "https://x.com/comic_bob");
+  expect("保存時に登録した作者のX", carol?.xUrl || "", "https://x.com/comic_carol");
   if (!eastAfter.authorIds.includes(bob?.id)) failures.push("本で作った作者がサークルに入っていません");
+  if (!book.authorIds.includes(carol?.id)) failures.push("入力したまま保存した作者が本に入っていません");
+  if (!eastAfter.authorIds.includes(carol?.id)) failures.push("入力したまま保存した作者がサークルに入っていません");
   if (!book.photoIds || book.photoIds.length !== 2) failures.push("本の写真が2枚保存されていません");
   expect("表紙は1枚目", book.photoId, book.photoIds?.[0] || "");
 
@@ -362,6 +394,7 @@ async function scenario() {
   includes("本のタイトル", "テスト本");
   includes("本のサークル", "テスト東サークル");
   includes("本の作者", "テスト追加作者");
+  includes("保存時の作者", "テスト保存作者");
 
   show(mountCircleList);
   if (!await waitFor(() => document.querySelector(".cover img")?.src, "一覧の写真")) return;

@@ -224,10 +224,16 @@ export function mountBookForm(parent, id) {
 
   function applyCircle(value) {
     const changed = state.circleId !== value;
+    const previousAuthors = circleAuthorIds();
     state.circleId = value;
     circleInput.value = circleLabel(value);
     newCircleWrap.hidden = value !== "__new__";
-    if (changed && !state.authorsTouched) state.authorIds = [...circleAuthorIds()];
+    if (changed && value === "__new__") {
+      const drop = new Set(previousAuthors);
+      state.authorIds = state.authorIds.filter((id) => !drop.has(id));
+    } else if (changed && !state.authorsTouched) {
+      state.authorIds = [...circleAuthorIds()];
+    }
     if (changed) paintAuthors();
     closeCircleList();
     if (changed) setDirty(true);
@@ -294,9 +300,11 @@ export function mountBookForm(parent, id) {
     if (!rows.length) {
       authorBox.append(h("p", {
         class: "help",
-        text: state.circleId && state.circleId !== "__new__"
-          ? "このサークルの作者はまだいません。下から追加できます。"
-          : "サークルを選ぶと、そのサークルの作者が入ります。",
+        text: state.circleId === "__new__"
+          ? "新しいサークルには、下から作者を追加できます。"
+          : state.circleId
+            ? "このサークルの作者はまだいません。下から追加できます。"
+            : "サークルを選ぶと、そのサークルの作者が入ります。",
       }));
       return;
     }
@@ -429,13 +437,13 @@ export function mountBookForm(parent, id) {
     if (!name) {
       toast("作者名を入力してください");
       newAuthorName.focus();
-      return;
+      return false;
     }
     const problem = authorUrlProblem();
     if (problem) {
       showAuthorUrlError(problem);
       newAuthorUrl.focus();
-      return;
+      return false;
     }
     showAuthorUrlError("");
     const url = normalizeUrl(newAuthorUrl.value);
@@ -447,14 +455,12 @@ export function mountBookForm(parent, id) {
     newAuthorUrl.value = "";
     paintAuthors();
     setDirty(true);
+    return true;
   }
 
   async function save(again) {
-    const problem = authorUrlProblem();
-    if (problem) {
-      showAuthorUrlError(problem);
-      newAuthorUrl.focus();
-      return;
+    if (newAuthorName.value.trim() || newAuthorUrl.value.trim()) {
+      if (!addAuthor()) return;
     }
     try {
       const idMap = {};
