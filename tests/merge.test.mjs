@@ -243,3 +243,28 @@ test("同じ写真で手元が新しければ、既存のDriveファイルを上
   assert.equal(merged.uploadPhotos[0].driveFileId, "file-1");
   assert.equal(merged.downloadPhotos.length, 0);
 });
+
+function circlePair(local, remote) {
+  const base = { authors: [], books: [], photos: [], tombstones: [] };
+  return mergeLibraries(
+    { ...base, circles: [local] },
+    { ...base, circles: [remote] },
+  ).circles[0];
+}
+
+test("別名を知らない新しい記録は、既存の別名を消さない", () => {
+  const circle = circlePair(
+    { id: "c", name: "表示名", aliases: ["別の名前"], updatedAt: "2026-03-01T00:00:00.000Z" },
+    { id: "c", name: "表示名", updatedAt: "2026-05-01T00:00:00.000Z" },
+  );
+  assert.equal(circle.name, "表示名");
+  assert.deepEqual(circle.aliases, ["別の名前"]);
+});
+
+test("別名を空にした新しい記録は、古い別名を戻さない", () => {
+  const circle = circlePair(
+    { id: "c", name: "表示名", aliases: [], updatedAt: "2026-05-01T00:00:00.000Z" },
+    { id: "c", name: "表示名", aliases: ["古い別名"], updatedAt: "2026-04-01T00:00:00.000Z" },
+  );
+  assert.deepEqual(circle.aliases, []);
+});

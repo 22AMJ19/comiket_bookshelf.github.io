@@ -2,6 +2,7 @@ import { ask, h, toast } from "./dom.js";
 import { navigate, setDirty } from "./router.js";
 import { store } from "./store.js";
 import { formatSpace } from "./space.js";
+import { circleNames } from "./util.js";
 import { bookGrid, coverNode, externalLink, field, pageHead } from "./widgets.js";
 
 export function mountAuthorList(parent) {
@@ -15,7 +16,7 @@ export function mountAuthorList(parent) {
       .sort((a, b) => a.name.localeCompare(b.name, "ja"))
       .filter((author) => {
         if (!needle) return true;
-        const circles = store.circlesForAuthor(author.id).map((circle) => circle.name).join(" ");
+        const circles = store.circlesForAuthor(author.id).flatMap((circle) => circleNames(circle)).join(" ");
         return `${author.name}\n${circles}`.toLocaleLowerCase("ja").includes(needle);
       });
     list.replaceChildren();

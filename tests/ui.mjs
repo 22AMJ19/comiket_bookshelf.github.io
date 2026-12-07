@@ -187,6 +187,50 @@ async function scenario() {
   const xLink = [...document.querySelectorAll("a")].find((node) => node.textContent === "@comic_alice");
   expect("Xリンク", xLink?.getAttribute("href") || "", "https://x.com/comic_alice");
   expect("Xリンクの別タブ", xLink?.getAttribute("target") || "", "_blank");
+  if (document.getElementById("view").textContent.includes("別の回を追加")) {
+    failures.push("サークル詳細に別の回の追加があります");
+  }
+  if (!document.getElementById("event-switch")) failures.push("サークル詳細で回を切り替えられません");
+
+  show(mountCircleForm, east.id);
+  if (!document.getElementById("view").textContent.includes("別の回を追加")) {
+    failures.push("サークルの編集に別の回の追加がありません");
+  }
+  const aliasInput = document.getElementById("circle-alias");
+  aliasInput.value = "テスト東サークル";
+  document.getElementById("circle-alias-add").click();
+  if ([...document.querySelectorAll("#circle-aliases span")].some((node) => node.textContent === "テスト東サークル")) {
+    failures.push("サークル名と同じ別名が登録されています");
+  }
+  aliasInput.value = "別名義イースト";
+  document.getElementById("circle-alias-add").click();
+  if (![...document.querySelectorAll("#circle-aliases span")].some((node) => node.textContent === "別名義イースト")) {
+    failures.push("追加した別名が編集画面に出ません");
+  }
+  aliasInput.value = "もう一つの別名";
+  document.getElementById("circle-form").requestSubmit();
+  if (!await waitFor(() => {
+    const saved = store.getCircle(east.id);
+    return saved?.aliases?.includes("別名義イースト") && saved?.aliases?.includes("もう一つの別名");
+  }, "別名の保存")) return;
+  expect("表示名は1つのまま", store.getCircle(east.id).name, "テスト東サークル");
+  show(mountCircleDetail, east.id);
+  if (document.getElementById("view").textContent.includes("別名義イースト")) {
+    failures.push("詳細に別名が出ています");
+  }
+  show(mountCircleList);
+  const shownNames = titles();
+  if (!shownNames.includes("テスト東サークル")) failures.push("一覧に表示名がありません");
+  if (shownNames.includes("別名義イースト") || shownNames.includes("もう一つの別名")) {
+    failures.push("別名が一覧の名前になっています");
+  }
+  if (shownNames.filter((text) => text === "テスト東サークル").length !== 1) {
+    failures.push("表示名が複数出ています");
+  }
+  const aliasSearch = document.querySelector('input[type="search"]');
+  aliasSearch.value = "別名義";
+  aliasSearch.dispatchEvent(new Event("input", { bubbles: true }));
+  expect("別名で検索", titles(), ["テスト東サークル"]);
 
   step("west");
   show(mountCircleForm);
@@ -297,6 +341,9 @@ async function scenario() {
   if (listed.includes("テストBAA") || listed.includes("テスト東サークル")) {
     failures.push("先頭が違うサークルが候補に入っています");
   }
+  const aliasHit = typeCircle("別名義");
+  if (!aliasHit.includes("テスト東サークル")) failures.push("別名の先頭でサークルが出ません");
+  if (aliasHit.some((text) => text.includes("別名義"))) failures.push("別名そのものが候補になっています");
   typeCircle("テスト東");
   chooseCircle("テスト東サークル");
   const eastLabels = [...document.querySelectorAll("#book-authors .check span")].map((node) => node.textContent);
@@ -419,6 +466,7 @@ async function scenario() {
   expect("再読込後の写真", reloaded?.photoIds || [], photoIds);
   expect("再読込後の表紙", reloaded?.photoId || "", photoIds[0]);
   expect("再読込後の配置", formatSpace(store.circles.find((circle) => circle.name === "テスト東サークル")?.space), "1日目 東7 G25a");
+  expect("再読込後の別名", store.circles.find((circle) => circle.name === "テスト東サークル")?.aliases || [], ["別名義イースト", "もう一つの別名"]);
 
   const doomed = await store.saveCircle({ name: "テスト削除用", authorIds: [] });
   const kept = await store.saveBook({ title: "テスト残る本", circleId: doomed.id, authorIds: [] });

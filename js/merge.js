@@ -161,10 +161,17 @@ export function mergeBookPhotos(local, remote, winner) {
 
 export function mergeLibraries(local, remote) {
   const tombs = [...(local.tombstones || []), ...(remote.tombstones || [])];
-  const circles = mergeRecords(local.circles, remote.circles, tombs, "circles", (localCircle, remoteCircle, winner) => ({
-    ...winner,
-    events: mergeEventMaps(eventsForMerge(remoteCircle), eventsForMerge(localCircle)),
-  }));
+  const circles = mergeRecords(local.circles, remote.circles, tombs, "circles", (localCircle, remoteCircle, winner) => {
+    const other = winner === localCircle ? remoteCircle : localCircle;
+    const aliases = Array.isArray(winner?.aliases)
+      ? winner.aliases
+      : (Array.isArray(other?.aliases) ? other.aliases : []);
+    return {
+      ...winner,
+      aliases,
+      events: mergeEventMaps(eventsForMerge(remoteCircle), eventsForMerge(localCircle)),
+    };
+  });
   const authors = mergeRecords(local.authors, remote.authors, tombs, "authors");
   const books = mergeRecords(local.books, remote.books, tombs, "books", mergeBookPhotos);
   const photos = mergePhotos(local.photos, remote.photos, tombs);

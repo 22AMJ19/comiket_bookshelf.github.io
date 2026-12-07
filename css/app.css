@@ -327,6 +327,14 @@ textarea { min-height: 4.5rem; resize: vertical; }
 
 .inline-create input { flex: 1 1 12rem; width: auto; }
 
+.alias-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.35rem 0;
+}
+
 .groups { margin-top: 0.4rem; }
 
 .group-label {

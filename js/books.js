@@ -3,7 +3,7 @@ import { ask, h, toast } from "./dom.js";
 import { photoIdsOf } from "./merge.js";
 import { navigate, route, setDirty } from "./router.js";
 import { store } from "./store.js";
-import { matchesPrefix, normalizeUrl, uid } from "./util.js";
+import { circleHasName, circleMatchesPrefix, circleNames, normalizeUrl, uid } from "./util.js";
 import { bookGrid, externalLink, field, pageHead, photoGallery } from "./widgets.js";
 
 export function mountBookList(parent) {
@@ -22,7 +22,7 @@ export function mountBookList(parent) {
       if (!needle) return true;
       const blob = [
         book.title,
-        store.getCircle(book.circleId)?.name || "",
+        ...circleNames(store.getCircle(book.circleId)),
         ...(book.authorIds || []).map((id) => store.getAuthor(id)?.name || ""),
       ].join("\n").toLocaleLowerCase("ja");
       return blob.includes(needle);
@@ -189,7 +189,7 @@ export function mountBookForm(parent, id) {
   function paintCircleList(query) {
     const needle = String(query || "").trim().toLocaleLowerCase("ja");
     const matched = [...store.circles]
-      .filter((circle) => matchesPrefix(circle.name, needle))
+      .filter((circle) => circleMatchesPrefix(circle, needle))
       .sort((a, b) => a.name.localeCompare(b.name, "ja"));
     const choices = [];
     if (!needle) choices.push({ value: "", label: "未設定" });
@@ -242,7 +242,7 @@ export function mountBookForm(parent, id) {
   function chooseCircle(value) {
     const typed = circleInput.value.trim();
     if (value === "__new__" && typed && typed !== "新しく作る…" && !newCircleName.value.trim()) {
-      const exists = store.circles.some((circle) => circle.name.toLocaleLowerCase("ja") === typed.toLocaleLowerCase("ja"));
+      const exists = store.circles.some((circle) => circleHasName(circle, typed));
       if (!exists) newCircleName.value = typed;
     }
     applyCircle(value);
@@ -262,7 +262,7 @@ export function mountBookForm(parent, id) {
       applyCircle("__new__");
       return;
     }
-    const exact = store.circles.find((circle) => circle.name.toLocaleLowerCase("ja") === text.toLocaleLowerCase("ja"));
+    const exact = store.circles.find((circle) => circleHasName(circle, text));
     if (exact) {
       applyCircle(exact.id);
       return;

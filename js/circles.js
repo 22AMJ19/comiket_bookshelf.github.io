@@ -12,7 +12,7 @@ import {
   spaceTone,
   UNSET_FILTERS,
 } from "./space.js";
-import { normalizeUrl, uid } from "./util.js";
+import { circleHasName, circleNames, normalizeAliases, normalizeUrl, uid } from "./util.js";
 import { bookGrid, coverNode, eventSwitcher, externalLink, field, pageHead } from "./widgets.js";
 
 const PREF_KEY = "comike-shelf-circles";
@@ -40,7 +40,7 @@ function matchesText(circle, query) {
   const needle = query.trim().toLocaleLowerCase("ja");
   if (!needle) return true;
   const blob = [
-    circle.name,
+    ...circleNames(circle),
     circle.comment,
     formatSpace(circle.space),
     authorLine(circle),
@@ -170,7 +170,7 @@ export function mountCircleDetail(parent, id) {
   const authors = (circle.authorIds || []).map((authorId) => store.getAuthor(authorId)).filter(Boolean);
   parent.append(
     pageHead(circle.name, h("a", { class: "btn secondary", href: `#/circles/${circle.id}/edit`, text: "編集" })),
-    eventSwitcher(),
+    eventSwitcher({ allowAdd: false }),
     h("p", { class: "kicker", text: `${store.selectedEvent()}の配置` }),
     spaceHero(circle.space),
     circle.comment ? h("blockquote", { class: "comment-block", text: circle.comment }) : null,
@@ -227,6 +227,14 @@ export function mountCircleForm(parent, id) {
     urlEdits: {},
   };
   const nameInput = h("input", { id: "circle-name", required: true, value: circle?.name || "", maxlength: "120" });
+  const aliasInput = h("input", {
+    id: "circle-alias",
+    placeholder: "別名",
+    maxlength: "120",
+    autocomplete: "off",
+  });
+  const aliasList = h("div", { id: "circle-aliases" });
+  const aliases = [...normalizeAliases(circle?.aliases, circle?.name)];
   const comment = h("textarea", {
     id: "circle-comment",
     maxlength: "1000",
@@ -264,7 +272,7 @@ export function mountCircleForm(parent, id) {
     tableSelect.value = circle.space.table || "";
   }
   const preview = h("p", { id: "space-preview", class: "space-preview", text: formatSpace(circle?.space) });
-  const dupNote = h("p", { class: "warn", hidden: true, text: "同じ名前のサークルが既にあります。別名でも保存できます。" });
+  const dupNote = h("p", { class: "warn", hidden: true, text: "同じ名前のサークルが既にあります。このまま保存もできます。" });
   const authorSearch = h("input", { id: "author-search", placeholder: "作者名で探す、または新しい名前", autocomplete: "off" });
   const suggest = h("div", { class: "suggest" });
   const selected = h("div", { class: "selected-authors" });
@@ -346,6 +354,58 @@ export function mountCircleForm(parent, id) {
     if (result.table) bits.push(`テーブル ${result.table}`);
     splitMessage.textContent = `${bits.join("、")} に分けました。${result.warnings.join(" ")}`.trim();
     refreshPreview();
+  }
+
+  function paintAliases() {
+    aliasList.replaceChildren();
+    for (const alias of aliases) {
+      aliasList.append(h("div", { class: "alias-row" }, [
+        h("span", { text: alias }),
+        h("button", {
+          type: "button",
+          class: "btn ghost",
+          text: "外す",
+          onclick: () => {
+            const index = aliases.indexOf(alias);
+            if (index >= 0) aliases.splice(index, 1);
+            setDirty(true);
+            paintAliases();
+            refreshDup();
+          },
+        }),
+      ]));
+    }
+  }
+
+  function addAlias() {
+    const next = aliasInput.value.trim();
+    if (!next) {
+      toast("別名を入力してください");
+      aliasInput.focus();
+      return false;
+    }
+    const merged = normalizeAliases([...aliases, next], nameInput.value);
+    if (merged.length === aliases.length) {
+      toast("同じ名前がすでにあります");
+      aliasInput.focus();
+      return false;
+    }
+    aliases.splice(0, aliases.length, ...merged);
+    aliasInput.value = "";
+    paintAliases();
+    setDirty(true);
+    refreshDup();
+    return true;
+  }
+
+  function nameTaken(text) {
+    const needle = String(text || "").trim();
+    if (!needle) return false;
+    return store.circles.some((item) => item.id !== circle?.id && circleHasName(item, needle));
+  }
+
+  function refreshDup() {
+    dupNote.hidden = ![nameInput.value, ...aliases].some((item) => nameTaken(item));
   }
 
   function paintSuggest() {
@@ -437,6 +497,7 @@ export function mountCircleForm(parent, id) {
   }
 
   async function save() {
+    if (aliasInput.value.trim() && !addAlias()) return;
     try {
       const idMap = {};
       for (const pending of state.pending) {
@@ -461,6 +522,7 @@ export function mountCircleForm(parent, id) {
       const record = await store.saveCircle({
         id: circle?.id,
         name: nameInput.value,
+        aliases: normalizeAliases(aliases, nameInput.value),
         comment: comment.value,
         authorIds,
         space: readSpace(),
@@ -476,8 +538,17 @@ export function mountCircleForm(parent, id) {
 
   nameInput.addEventListener("input", () => {
     setDirty(true);
-    const duplicated = store.circles.some((item) => item.id !== circle?.id && item.name.trim() === nameInput.value.trim() && nameInput.value.trim());
-    dupNote.hidden = !duplicated;
+    const next = normalizeAliases(aliases, nameInput.value);
+    if (next.length !== aliases.length) {
+      aliases.splice(0, aliases.length, ...next);
+      paintAliases();
+    }
+    refreshDup();
+  });
+  aliasInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addAlias();
   });
   comment.addEventListener("input", () => setDirty(true));
   raw.addEventListener("paste", (event) => {
@@ -511,8 +582,23 @@ export function mountCircleForm(parent, id) {
   form.append(
     pageHead(circle ? "サークルを編集" : "サークルを追加"),
     eventSwitcher(),
-    field("サークル名", nameInput),
+    field("サークル名", nameInput, "一覧や詳細、本のサークル欄には、この名前だけ出します。"),
     dupNote,
+    h("div", { class: "field" }, [
+      h("span", { text: "別名" }),
+      h("small", { class: "help", text: "同じサークルの別の呼び方です。検索では別名でも見つかります。" }),
+      h("div", { class: "inline-create" }, [
+        aliasInput,
+        h("button", {
+          type: "button",
+          class: "btn secondary",
+          id: "circle-alias-add",
+          text: "別名を追加",
+          onclick: () => addAlias(),
+        }),
+      ]),
+      aliasList,
+    ]),
     field(`${store.selectedEvent()}に向けたコメント`, comment, "この回のサークル一覧に表示します。"),
     h("fieldset", { class: "space-box" }, [
       h("legend", { text: `${store.selectedEvent()}の配置` }),
@@ -551,6 +637,7 @@ export function mountCircleForm(parent, id) {
   );
   parent.append(form);
   setStatus(status === "absent" || status === "set" ? status : "unset", false);
+  paintAliases();
   paintSuggest();
   paintSelected();
   refreshPreview();

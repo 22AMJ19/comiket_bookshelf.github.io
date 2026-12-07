@@ -70,3 +70,38 @@ export function matchesPrefix(name, query) {
   if (!needle) return true;
   return String(name || "").toLocaleLowerCase("ja").startsWith(needle);
 }
+
+function nameKey(value) {
+  return String(value || "").trim().toLocaleLowerCase("ja");
+}
+
+// 表示名と同じもの、空欄、重複は除く。並びは入力した順。
+export function normalizeAliases(values, primary = "") {
+  const seen = new Set();
+  const primaryKey = nameKey(primary);
+  if (primaryKey) seen.add(primaryKey);
+  const out = [];
+  for (const value of values || []) {
+    const name = String(value || "").trim().slice(0, 120);
+    const key = nameKey(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+export function circleNames(circle) {
+  const name = String(circle?.name || "").trim();
+  return [name, ...normalizeAliases(circle?.aliases, name)].filter(Boolean);
+}
+
+export function circleMatchesPrefix(circle, query) {
+  return circleNames(circle).some((name) => matchesPrefix(name, query));
+}
+
+export function circleHasName(circle, text) {
+  const key = nameKey(text);
+  if (!key) return false;
+  return circleNames(circle).some((name) => nameKey(name) === key);
+}

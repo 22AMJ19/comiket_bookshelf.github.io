@@ -2,7 +2,7 @@ import { getAll, getOne, metaGet, metaSet, openDB, transactionDone } from "./db.
 import { canonicalEvent, chosenEvent, DEFAULT_EVENT, listEvents, normalizeKnown } from "./events.js";
 import { emptyLibrary, isLibrary, mergeLibraries, photoIdsOf } from "./merge.js";
 import { emptySpace, HALLS } from "./space.js";
-import { normalizeUrl, now, uid } from "./util.js";
+import { normalizeAliases, normalizeUrl, now, uid } from "./util.js";
 
 const listeners = new Set();
 const urls = new Map();
@@ -104,9 +104,11 @@ function normalizeCircle(circle) {
     const legacy = legacyPlacement(circle);
     if (legacy) events[DEFAULT_EVENT] = legacy;
   }
+  const name = circle.name || "";
   return {
     id: circle.id,
-    name: circle.name || "",
+    name,
+    aliases: normalizeAliases(circle.aliases, name),
     authorIds: Array.isArray(circle.authorIds) ? circle.authorIds : [],
     events,
     comment: "",
@@ -353,6 +355,10 @@ async function saveCircle(input) {
   if (!name) throw new Error("サークル名を入力してください");
   const stamp = now();
   const existing = input.id ? getCircle(input.id) : null;
+  const aliases = normalizeAliases(
+    Object.prototype.hasOwnProperty.call(input, "aliases") ? input.aliases : existing?.aliases,
+    name,
+  );
   const events = cloneEvents(existing?.events);
   if (input.placement) {
     const eventName = canonicalEvent(input.eventName) || selectedEvent();
@@ -365,6 +371,7 @@ async function saveCircle(input) {
   const record = {
     id: existing?.id || uid(),
     name,
+    aliases,
     authorIds: knownAuthorIds(input.authorIds),
     events,
     comment: "",
