@@ -234,6 +234,7 @@ async function scenario() {
 
   step("west");
   show(mountCircleForm);
+  if (document.querySelector(".suggest-item")) failures.push("検索前に作者が出ています");
   document.getElementById("circle-name").value = "テスト西サークル";
   document.querySelector('input[name="space-status"][value="set"]').click();
   document.getElementById("space-day").value = "2";
@@ -298,6 +299,47 @@ async function scenario() {
   listSearch.value = "朝一";
   listSearch.dispatchEvent(new Event("input", { bubbles: true }));
   expect("コメント検索", [...document.querySelectorAll(".row-title")].map((node) => node.textContent), ["テスト東サークル"]);
+
+  step("two-days");
+  show(mountCircleForm);
+  document.getElementById("circle-name").value = "テスト二日サークル";
+  pasteText(
+    document.getElementById("space-raw"),
+    "1日目(火)東2ト17a\n東2ホール\n2日目(水)西1Ａ03b\n西1ホール",
+  );
+  expect("ホール行の何日目", document.getElementById("space-day").value, "1");
+  expect("ホール行のホール", document.getElementById("space-hall").value, "東2");
+  expect("ホール行の場所", document.getElementById("space-location").value, "ト17");
+  expect("ホール行のテーブル", document.getElementById("space-table").value, "a");
+  if (document.getElementById("space2-wrap")?.hidden) failures.push("2日目の入力が出ていません");
+  expect("2件目の何日目", document.getElementById("space2-day").value, "2");
+  expect("2件目のホール", document.getElementById("space2-hall").value, "西1");
+  expect("2件目の場所", document.getElementById("space2-location").value, "A03");
+  expect("2件目のテーブル", document.getElementById("space2-table").value, "b");
+  document.getElementById("author-search").value = "テスト二日作者";
+  document.getElementById("circle-author-add").click();
+  if (![...document.querySelectorAll(".author-row strong")].some((node) => node.textContent === "テスト二日作者")) {
+    failures.push("新しい作者を作れません");
+  }
+  document.getElementById("circle-form").requestSubmit();
+  if (!await waitFor(() => store.circles.some((circle) => circle.name === "テスト二日サークル"), "二日サークルの保存")) return;
+  const both = store.circles.find((circle) => circle.name === "テスト二日サークル");
+  expect("1つ目の配置", formatSpace(both?.spaces?.[0]), "1日目 東2 ト17a");
+  expect("2つ目の配置", formatSpace(both?.spaces?.[1]), "2日目 西1 A03b");
+  const newbie = store.authors.find((author) => author.name === "テスト二日作者");
+  if (!both?.authorIds?.includes(newbie?.id)) failures.push("新しく作った作者がサークルに入っていません");
+  show(mountCircleList);
+  setFilter("filter-day", "1");
+  if (!titles().includes("テスト二日サークル")) failures.push("1日目に2日参加のサークルが出ません");
+  setFilter("filter-day", "2");
+  if (!titles().includes("テスト二日サークル")) failures.push("2日目に2日参加のサークルが出ません");
+  setFilter("filter-hall", "東2");
+  if (titles().includes("テスト二日サークル")) failures.push("別の日のホールまで一緒に絞り込めています");
+  setFilter("filter-day", "all");
+  setFilter("filter-hall", "all");
+  show(mountCircleDetail, both.id);
+  includes("詳細の1つ目", "ト17a");
+  includes("詳細の2つ目", "A03b");
 
   step("book");
   await store.saveAuthor({ name: "テスト西だけの作者", xUrl: "", circleIds: [west.id] });

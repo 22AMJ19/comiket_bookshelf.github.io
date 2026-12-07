@@ -70,17 +70,30 @@ function byUpdatedDesc(a, b) {
   return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
 }
 
+function normalizeEventSlot(value) {
+  const comment = String(value?.comment || "").trim();
+  const single = normalizeSpace(value?.space);
+  const fromList = Array.isArray(value?.spaces)
+    ? value.spaces.map(normalizeSpace).filter((space) => space.status === "set").slice(0, 2)
+    : null;
+  const spaces = fromList || (single.status === "set" ? [single] : []);
+  let space = spaces[0] || { ...emptySpace(), source: single.source || "" };
+  if (!spaces.length && single.status === "absent") space = single;
+  return {
+    comment,
+    space,
+    spaces,
+    updatedAt: value?.updatedAt || "",
+  };
+}
+
 function cloneEvents(events) {
   const out = {};
   if (!events || typeof events !== "object") return out;
   for (const [key, value] of Object.entries(events)) {
     const name = canonicalEvent(key);
     if (!name || !value || typeof value !== "object") continue;
-    const slot = {
-      comment: String(value.comment || "").trim(),
-      space: normalizeSpace(value.space),
-      updatedAt: value.updatedAt || "",
-    };
+    const slot = normalizeEventSlot(value);
     const previous = out[name];
     if (!previous || String(slot.updatedAt) >= String(previous.updatedAt)) out[name] = slot;
   }
@@ -130,6 +143,7 @@ function projectCircle(circle, name = selectedEvent()) {
   const slot = circle.events?.[name];
   circle.comment = slot?.comment || "";
   circle.space = slot ? normalizeSpace(slot.space) : emptySpace();
+  circle.spaces = slot?.spaces?.map(normalizeSpace).filter((space) => space.status === "set").slice(0, 2) || [];
   return circle;
 }
 
@@ -362,11 +376,12 @@ async function saveCircle(input) {
   const events = cloneEvents(existing?.events);
   if (input.placement) {
     const eventName = canonicalEvent(input.eventName) || selectedEvent();
-    events[eventName] = {
-      comment: String(input.comment || "").trim(),
-      space: normalizeSpace(input.space),
+    events[eventName] = normalizeEventSlot({
+      comment: input.comment,
+      space: input.space,
+      spaces: input.spaces,
       updatedAt: stamp,
-    };
+    });
   }
   const record = {
     id: existing?.id || uid(),

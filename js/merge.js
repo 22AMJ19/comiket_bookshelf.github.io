@@ -9,15 +9,26 @@ function pickWinner(local, remote) {
   return local || remote || null;
 }
 
+function withSpaces(winner, other) {
+  if (!winner || Array.isArray(winner.spaces) || !Array.isArray(other?.spaces)) return winner;
+  const first = winner.space && winner.space.status && winner.space.status !== "unset"
+    ? winner.space
+    : other.spaces[0];
+  return { ...winner, spaces: [first, ...other.spaces.slice(1)].filter(Boolean).slice(0, 2) };
+}
+
 function mergeEventMaps(base = {}, overlay = {}) {
   const out = {};
-  for (const [key, value] of Object.entries(base || {})) {
-    if (value) out[key] = value;
-  }
-  for (const [key, value] of Object.entries(overlay || {})) {
-    if (!value) continue;
-    const previous = out[key];
-    if (!previous || newer(value.updatedAt, previous.updatedAt)) out[key] = value;
+  const keys = new Set([...Object.keys(base || {}), ...Object.keys(overlay || {})]);
+  for (const key of keys) {
+    const previous = base?.[key];
+    const next = overlay?.[key];
+    if (!next) {
+      if (previous) out[key] = previous;
+      continue;
+    }
+    if (!previous || newer(next.updatedAt, previous.updatedAt)) out[key] = withSpaces(next, previous);
+    else out[key] = withSpaces(previous, next);
   }
   return out;
 }

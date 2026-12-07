@@ -1,7 +1,7 @@
 import { ask, h, toast } from "./dom.js";
 import { navigate, setDirty } from "./router.js";
 import { store } from "./store.js";
-import { formatSpace } from "./space.js";
+import { formatSpace, visibleSpaces } from "./space.js";
 import { circleNames } from "./util.js";
 import { bookGrid, coverNode, externalLink, field, pageHead } from "./widgets.js";
 
@@ -75,7 +75,7 @@ export function mountAuthorDetail(parent, id) {
     circles.length
       ? h("ul", { class: "people" }, circles.map((circle) => h("li", {}, [
         h("a", { href: `#/circles/${circle.id}`, text: circle.name }),
-        h("span", { class: "muted", text: `${store.selectedEvent()} ${formatSpace(circle.space)}` }),
+        h("span", { class: "muted", text: `${store.selectedEvent()} ${visibleSpaces(circle).map((space) => formatSpace(space)).join("、")}` }),
       ])))
       : h("p", { class: "empty", text: "サークルはまだ関連づいていません" }),
     h("div", { class: "page-head" }, [

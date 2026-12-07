@@ -4,6 +4,7 @@ import {
   matchesCircleFilters,
   parseLocation,
   parseSpace,
+  parseSpaces,
 } from "../js/space.js";
 
 function picked(result) {
@@ -123,6 +124,45 @@ test("候補外のホールは採用しない", () => {
 test("現行カタログにある西4も受ける", () => {
   assert.equal(parseSpace("2日目西4Ａ01ab").hall, "西4");
   assert.equal(parseSpace("2日目西4Ａ01ab").table, "ab");
+});
+
+test("ホール名だけの行は、前の配置に含める", () => {
+  const text = "1日目(火)東2ト17a\n東2ホール";
+  assert.deepEqual(picked(parseSpace(text)), {
+    status: "set",
+    day: 1,
+    hall: "東2",
+    block: "ト",
+    number: "17",
+    table: "a",
+  });
+  assert.equal(parseSpaces(text).spaces.length, 1);
+});
+
+test("2日分のカタログ表記は2つの配置に分ける", () => {
+  const text = "1日目(火)東2ト17a\n東2ホール\n2日目(水)西1Ａ03b\n西1ホール";
+  const spaces = parseSpaces(text).spaces.map(picked);
+  assert.deepEqual(spaces, [
+    { status: "set", day: 1, hall: "東2", block: "ト", number: "17", table: "a" },
+    { status: "set", day: 2, hall: "西1", block: "A", number: "03", table: "b" },
+  ]);
+});
+
+test("2つの配置は、それぞれの日とホールで絞り込む", () => {
+  const both = {
+    id: "both",
+    name: "二日",
+    space: { status: "set", day: 1, hall: "東2", block: "ト", number: "17", table: "a" },
+    spaces: [
+      { status: "set", day: 1, hall: "東2", block: "ト", number: "17", table: "a" },
+      { status: "set", day: 2, hall: "西1", block: "A", number: "03", table: "b" },
+    ],
+  };
+  assert.equal(matchesCircleFilters(both, { day: "1" }), true);
+  assert.equal(matchesCircleFilters(both, { day: "2" }), true);
+  assert.equal(matchesCircleFilters(both, { day: "1", hall: "西1" }), false);
+  assert.equal(matchesCircleFilters(both, { day: "2", hall: "西1" }), true);
+  assert.equal(matchesCircleFilters(both, { unset: "unset" }), false);
 });
 
 test("場所欄の手入力", () => {

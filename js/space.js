@@ -163,6 +163,39 @@ export function parseSpace(input) {
   };
 }
 
+// 1日目のあとに「東2ホール」だけの行が付いていても、1件として読む。
+// 「N日目」が2回あれば、そこまでを2件に分ける。
+export function parseSpaces(input) {
+  const source = String(input ?? "").replace(/\r\n/g, "\n").trim();
+  const warnings = [];
+  if (!source) return { spaces: [], warnings };
+  const marks = [...source.matchAll(/\d+\s*日目/g)];
+  if (marks.length > 2) warnings.push("配置は2つまでです。3つ目以降は入れていません");
+  const chunks = [];
+  if (marks.length <= 1) chunks.push(source);
+  else {
+    for (let index = 0; index < Math.min(marks.length, 2); index += 1) {
+      const start = index === 0 ? 0 : marks[index].index;
+      const end = index === 0 ? marks[1].index : (marks[2] ? marks[2].index : source.length);
+      chunks.push(source.slice(start, end).trim());
+    }
+  }
+  const spaces = chunks.map((chunk) => {
+    const parsed = parseSpace(chunk);
+    warnings.push(...(parsed.warnings || []));
+    return parsed;
+  });
+  return { spaces, warnings };
+}
+
+export function visibleSpaces(circle) {
+  const listed = Array.isArray(circle?.spaces)
+    ? circle.spaces.filter((space) => space?.status === "set").slice(0, 2)
+    : [];
+  if (listed.length) return listed;
+  return [circle?.space || emptySpace()];
+}
+
 export function parseLocation(input) {
   const raw = String(input ?? "").trim();
   if (!raw) return { block: null, number: null, table: null };
@@ -198,12 +231,14 @@ export function spaceTone(space) {
   return "set";
 }
 
-function statusOf(circle) {
-  return circle?.space?.status || "unset";
+function leadSpace(circle) {
+  const spaces = visibleSpaces(circle).filter((space) => space?.status === "set");
+  const list = spaces.length ? spaces : visibleSpaces(circle);
+  return [...list].sort((a, b) => (a.day || 9) - (b.day || 9) || hallIndex(a.hall) - hallIndex(b.hall))[0];
 }
 
 function sortTuple(circle) {
-  const space = circle.space || emptySpace();
+  const space = leadSpace(circle) || emptySpace();
   return [
     space.day || 9,
     hallIndex(space.hall),
@@ -233,16 +268,25 @@ export function compareCircles(a, b) {
 }
 
 export function matchesCircleFilters(circle, filters = {}) {
+  const spaces = visibleSpaces(circle);
   const day = filters.day || "all";
   const hall = filters.hall || "all";
   const unset = filters.unset || "all";
-  const status = statusOf(circle);
-  const isUnset = status !== "set" && status !== "absent";
+  const anySet = spaces.some((space) => space?.status === "set");
+  const anyAbsent = spaces.some((space) => space?.status === "absent");
+  const isUnset = !anySet && !anyAbsent;
   if (unset === "unset" && !isUnset) return false;
-  if (day === "absent" && status !== "absent") return false;
-  if (["1", "2", "3", "4"].includes(String(day))) {
-    if (status !== "set" || String(circle.space?.day || "") !== String(day)) return false;
+  if (day === "absent" && (anySet || !anyAbsent)) return false;
+  const needsDay = ["1", "2", "3", "4"].includes(String(day));
+  const needsHall = hall !== "all";
+  if (needsDay || needsHall) {
+    const hit = spaces.some((space) => {
+      if (space?.status !== "set") return false;
+      if (needsDay && String(space.day || "") !== String(day)) return false;
+      if (needsHall && space.hall !== hall) return false;
+      return true;
+    });
+    if (!hit) return false;
   }
-  if (hall !== "all" && (status !== "set" || circle.space?.hall !== hall)) return false;
   return true;
 }

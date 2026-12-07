@@ -261,6 +261,41 @@ test("別名を知らない新しい記録は、既存の別名を消さない",
   assert.deepEqual(circle.aliases, ["別の名前"]);
 });
 
+test("配置を知らない新しい記録は、2つ目の配置を消さない", () => {
+  const circle = circlePair(
+    {
+      id: "c",
+      name: "local",
+      updatedAt: "2026-04-01T00:00:00.000Z",
+      events: {
+        C109: {
+          comment: "古",
+          updatedAt: "2026-04-01T00:00:00.000Z",
+          space: { status: "set", day: 1, hall: "東2" },
+          spaces: [
+            { status: "set", day: 1, hall: "東2" },
+            { status: "set", day: 2, hall: "西1" },
+          ],
+        },
+      },
+    },
+    {
+      id: "c",
+      name: "remote",
+      updatedAt: "2026-05-01T00:00:00.000Z",
+      events: {
+        C109: {
+          comment: "新",
+          updatedAt: "2026-05-01T00:00:00.000Z",
+          space: { status: "set", day: 1, hall: "東2" },
+        },
+      },
+    },
+  );
+  assert.equal(circle.events.C109.comment, "新");
+  assert.equal(circle.events.C109.spaces[1].hall, "西1");
+});
+
 test("別名を空にした新しい記録は、古い別名を戻さない", () => {
   const circle = circlePair(
     { id: "c", name: "表示名", aliases: [], updatedAt: "2026-05-01T00:00:00.000Z" },

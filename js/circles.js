@@ -8,9 +8,10 @@ import {
   HALLS,
   matchesCircleFilters,
   parseLocation,
-  parseSpace,
+  parseSpaces,
   spaceTone,
   UNSET_FILTERS,
+  visibleSpaces,
 } from "./space.js";
 import { circleHasName, circleNames, normalizeAliases, normalizeUrl, uid } from "./util.js";
 import { bookGrid, coverNode, eventSwitcher, externalLink, field, pageHead } from "./widgets.js";
@@ -42,7 +43,7 @@ function matchesText(circle, query) {
   const blob = [
     ...circleNames(circle),
     circle.comment,
-    formatSpace(circle.space),
+    ...visibleSpaces(circle).map((space) => formatSpace(space)),
     authorLine(circle),
   ].join("\n").toLocaleLowerCase("ja");
   return blob.includes(needle);
@@ -121,7 +122,9 @@ export function mountCircleList(parent) {
           h("span", { class: "row-body" }, [
             h("span", { class: "row-title", text: circle.name }),
             names ? h("span", { class: "row-sub", text: names }) : null,
-            h("span", { class: `badge tone-${spaceTone(circle.space)}`, text: formatSpace(circle.space) }),
+            h("span", { class: "badges" }, visibleSpaces(circle).map((space) =>
+              h("span", { class: `badge tone-${spaceTone(space)}`, text: formatSpace(space) }),
+            )),
             circle.comment ? h("span", { class: "comment", text: circle.comment }) : null,
             h("span", { class: "row-meta", text: `本 ${count}冊` }),
           ]),
@@ -172,7 +175,7 @@ export function mountCircleDetail(parent, id) {
     pageHead(circle.name, h("a", { class: "btn secondary", href: `#/circles/${circle.id}/edit`, text: "編集" })),
     eventSwitcher({ allowAdd: false }),
     h("p", { class: "kicker", text: `${store.selectedEvent()}の配置` }),
-    spaceHero(circle.space),
+    h("div", { class: "space-heroes" }, visibleSpaces(circle).map((space) => spaceHero(space))),
     circle.comment ? h("blockquote", { class: "comment-block", text: circle.comment }) : null,
     h("h2", { text: "作者" }),
     authors.length
@@ -241,119 +244,97 @@ export function mountCircleForm(parent, id) {
     placeholder: "次に買うもの、並ぶ時間の目安など",
   });
   comment.value = circle?.comment || "";
-  const raw = h("textarea", {
-    id: "space-raw",
-    rows: "2",
-    placeholder: "1日目(火)東7Ｇ25a",
-    autocomplete: "off",
+  const slots = [makeSlot("space"), makeSlot("space2")];
+  const secondWrap = h("div", { id: "space2-wrap", hidden: true }, [slots[1].root]);
+  const addSecond = h("button", {
+    type: "button",
+    class: "btn secondary",
+    id: "space2-add",
+    text: "もう1日追加",
+    onclick: () => {
+      showSecond(true);
+      setDirty(true);
+    },
   });
-  raw.value = circle?.space?.source || "";
-  const splitMessage = h("p", { id: "split-message", class: "help", text: "貼り付けると、下の項目に分かれます。分けたあとも、各項目は直接直せます。" });
-  const daySelect = h("select", { id: "space-day" });
-  daySelect.append(h("option", { value: "", text: "未選択" }));
-  for (const day of [1, 2, 3, 4]) daySelect.append(h("option", { value: String(day), text: `${day}日目` }));
-  const hallSelect = h("select", { id: "space-hall" });
-  hallSelect.append(h("option", { value: "", text: "未選択" }));
-  for (const hall of HALLS) hallSelect.append(h("option", { value: hall, text: hall }));
-  const locationInput = h("input", {
-    id: "space-location",
-    placeholder: "G25 または イ28",
-    autocomplete: "off",
-    autocapitalize: "off",
-    spellcheck: "false",
-  });
-  const tableSelect = h("select", { id: "space-table" });
-  tableSelect.append(h("option", { value: "", text: "未選択" }));
-  for (const table of ["a", "b", "ab"]) tableSelect.append(h("option", { value: table, text: table }));
-  if (circle?.space?.status === "set") {
-    daySelect.value = circle.space.day ? String(circle.space.day) : "";
-    hallSelect.value = circle.space.hall || "";
-    locationInput.value = `${circle.space.block || ""}${circle.space.number || ""}`;
-    tableSelect.value = circle.space.table || "";
-  }
-  const preview = h("p", { id: "space-preview", class: "space-preview", text: formatSpace(circle?.space) });
   const dupNote = h("p", { class: "warn", hidden: true, text: "同じ名前のサークルが既にあります。このまま保存もできます。" });
   const authorSearch = h("input", { id: "author-search", placeholder: "作者名で探す、または新しい名前", autocomplete: "off" });
   const suggest = h("div", { class: "suggest" });
   const selected = h("div", { class: "selected-authors" });
   const form = h("form", { id: "circle-form" });
 
+  function showSecond(show) {
+    secondWrap.hidden = !show;
+    addSecond.hidden = show;
+  }
+
   function setStatus(status, markDirty = true) {
     for (const input of form.querySelectorAll('input[name="space-status"]')) {
       input.checked = input.value === status;
     }
     const locked = status !== "set";
-    daySelect.disabled = locked;
-    hallSelect.disabled = locked;
-    locationInput.disabled = locked;
-    tableSelect.disabled = locked;
+    for (const slot of slots) slot.setLocked(locked);
     if (markDirty) setDirty(true);
-    refreshPreview();
+    for (const slot of slots) slot.updatePreview();
   }
 
-  function readSpace() {
+  function readPlacement() {
     const status = form.querySelector('input[name="space-status"]:checked')?.value || "unset";
-    const source = raw.value.trim();
-    if (status === "absent") return { status: "absent", source: source || "未参加" };
-    if (status !== "set") return { status: "unset", source };
-    let block = null;
-    let number = null;
-    let table = tableSelect.value || null;
-    if (locationInput.value.trim()) {
-      const parsed = parseLocation(locationInput.value);
-      if (parsed.error) throw new Error(parsed.error);
-      block = parsed.block;
-      number = parsed.number;
-      if (parsed.table && table && parsed.table !== table) {
-        throw new Error("場所の末尾とテーブル欄が違います。どちらかに揃えてください");
-      }
-      if (parsed.table && !table) table = parsed.table;
+    if (status === "absent") {
+      return { space: { status: "absent", source: slots[0].raw.value.trim() || "未参加" }, spaces: [] };
+    }
+    if (status !== "set") {
+      return { space: { status: "unset", source: slots[0].raw.value.trim() }, spaces: [] };
+    }
+    const spaces = [];
+    for (const slot of slots) {
+      if (slot === slots[1] && secondWrap.hidden) continue;
+      const space = slot.read();
+      if (space) spaces.push(space);
     }
     return {
-      status: "set",
-      day: daySelect.value ? Number(daySelect.value) : null,
-      hall: hallSelect.value || null,
-      block,
-      number,
-      table,
-      source,
+      space: spaces[0] || { status: "unset", source: slots[0].raw.value.trim() },
+      spaces,
     };
   }
 
-  function refreshPreview() {
-    try {
-      const space = readSpace();
-      preview.textContent = `保存される配置: ${formatSpace(space)}`;
-      preview.classList.remove("warn");
-    } catch (error) {
-      preview.textContent = error.message;
-      preview.classList.add("warn");
-    }
-  }
-
-  function applyParse(text) {
-    const result = parseSpace(text);
-    if (result.status === "absent") {
-      setStatus("absent");
-      splitMessage.textContent = "未参加にしました。";
-      return;
-    }
-    if (result.status !== "set") {
-      splitMessage.textContent = result.warnings[0] || "分割できませんでした。各項目を直接入力してください";
-      return;
-    }
-    setStatus("set");
-    daySelect.value = result.day ? String(result.day) : "";
-    hallSelect.value = result.hall || "";
-    locationInput.value = result.block ? `${result.block}${result.number || ""}` : "";
-    tableSelect.value = result.table || "";
+  function fillSlot(slot, result) {
+    slot.raw.value = result.source || "";
+    slot.daySelect.value = result.day ? String(result.day) : "";
+    slot.hallSelect.value = result.hall || "";
+    slot.locationInput.value = result.block ? `${result.block}${result.number || ""}` : "";
+    slot.tableSelect.value = result.table || "";
     const bits = [];
     if (result.day) bits.push(`${result.day}日目`);
     if (result.hall) bits.push(result.hall);
     if (result.block || result.number) bits.push(`${result.block || ""}${result.number || ""}`);
     if (result.table) bits.push(`テーブル ${result.table}`);
-    splitMessage.textContent = `${bits.join("、")} に分けました。${result.warnings.join(" ")}`.trim();
-    refreshPreview();
+    slot.message.textContent = `${bits.join("、")} に分けました。${(result.warnings || []).join(" ")}`.trim();
+  }
+
+  function applyParse(text, startIndex = 0) {
+    const parsed = parseSpaces(text);
+    const set = parsed.spaces.filter((space) => space.status === "set");
+    const absent = parsed.spaces.length === 1 && parsed.spaces[0].status === "absent";
+    if (!set.length && absent) {
+      setStatus("absent");
+      slots[startIndex].message.textContent = "未参加にしました。";
+      return;
+    }
+    if (!set.length) {
+      slots[startIndex].message.textContent = parsed.warnings[0] || "分割できませんでした。各項目を直接入力してください";
+      return;
+    }
+    setStatus("set");
+    set.slice(0, 2 - startIndex).forEach((result, index) => {
+      const slot = slots[startIndex + index];
+      if (!slot) return;
+      if (slot === slots[1]) showSecond(true);
+      fillSlot(slot, result);
+    });
+    if (parsed.warnings.some((item) => item.includes("2つまで"))) {
+      slots[0].message.textContent = `${slots[0].message.textContent} 配置は2つまでです。`.trim();
+    }
+    for (const slot of slots) slot.updatePreview();
   }
 
   function paintAliases() {
@@ -411,13 +392,15 @@ export function mountCircleForm(parent, id) {
   function paintSuggest() {
     const needle = authorSearch.value.trim();
     const chosen = new Set(state.authorIds);
+    suggest.replaceChildren();
+    if (!needle) return;
+    const needleKey = needle.toLocaleLowerCase("ja");
     const items = [...store.authors]
       .filter((author) => !chosen.has(author.id))
-      .filter((author) => !needle || author.name.toLocaleLowerCase("ja").includes(needle.toLocaleLowerCase("ja")))
+      .filter((author) => author.name.toLocaleLowerCase("ja").includes(needleKey))
       .sort((a, b) => a.name.localeCompare(b.name, "ja"))
       .slice(0, 8);
-    suggest.replaceChildren();
-    if (needle && !store.authors.some((author) => author.name === needle)) {
+    if (!store.authors.some((author) => author.name.toLocaleLowerCase("ja") === needleKey)) {
       suggest.append(h("button", {
         type: "button",
         class: "suggest-item",
@@ -433,6 +416,28 @@ export function mountCircleForm(parent, id) {
         onclick: () => addExisting(author.id),
       }));
     }
+  }
+
+  function addFromSearch() {
+    const name = authorSearch.value.trim();
+    if (!name) {
+      toast("作者名を入力してください");
+      authorSearch.focus();
+      return false;
+    }
+    const key = name.toLocaleLowerCase("ja");
+    const existing = store.authors.find((author) => author.name.toLocaleLowerCase("ja") === key);
+    if (existing) {
+      addExisting(existing.id);
+      return true;
+    }
+    if (state.pending.some((item) => item.name.toLocaleLowerCase("ja") === key && state.authorIds.includes(item.tempId))) {
+      authorSearch.value = "";
+      paintSuggest();
+      return true;
+    }
+    addPending(name);
+    return true;
   }
 
   function addExisting(id) {
@@ -498,6 +503,7 @@ export function mountCircleForm(parent, id) {
 
   async function save() {
     if (aliasInput.value.trim() && !addAlias()) return;
+    if (authorSearch.value.trim() && !addFromSearch()) return;
     try {
       const idMap = {};
       for (const pending of state.pending) {
@@ -519,13 +525,15 @@ export function mountCircleForm(parent, id) {
         }
         authorIds.push(realId);
       }
+      const placement = readPlacement();
       const record = await store.saveCircle({
         id: circle?.id,
         name: nameInput.value,
         aliases: normalizeAliases(aliases, nameInput.value),
         comment: comment.value,
         authorIds,
-        space: readSpace(),
+        space: placement.space,
+        spaces: placement.spaces,
         placement: true,
       });
       setDirty(false);
@@ -551,25 +559,12 @@ export function mountCircleForm(parent, id) {
     addAlias();
   });
   comment.addEventListener("input", () => setDirty(true));
-  raw.addEventListener("paste", (event) => {
-    const text = event.clipboardData?.getData("text");
-    if (!text?.trim()) return;
-    event.preventDefault();
-    raw.value = text.trim();
-    setDirty(true);
-    applyParse(raw.value);
-  });
-  for (const control of [daySelect, hallSelect, locationInput, tableSelect]) {
-    control.addEventListener("input", () => {
-      setDirty(true);
-      refreshPreview();
-    });
-    control.addEventListener("change", () => {
-      setDirty(true);
-      refreshPreview();
-    });
-  }
   authorSearch.addEventListener("input", paintSuggest);
+  authorSearch.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    addFromSearch();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     save();
@@ -578,7 +573,6 @@ export function mountCircleForm(parent, id) {
     if (event.target.name === "space-status") setStatus(event.target.value);
   });
 
-  const status = circle?.space?.status || "unset";
   form.append(
     pageHead(circle ? "サークルを編集" : "サークルを追加"),
     eventSwitcher(),
@@ -602,28 +596,31 @@ export function mountCircleForm(parent, id) {
     field(`${store.selectedEvent()}に向けたコメント`, comment, "この回のサークル一覧に表示します。"),
     h("fieldset", { class: "space-box" }, [
       h("legend", { text: `${store.selectedEvent()}の配置` }),
-      field("ウェブカタログの表記", raw, "例: 1日目(火)東7Ｇ25a"),
-      h("button", {
-        type: "button",
-        class: "btn secondary",
-        id: "split-space",
-        text: "この表記を分割する",
-        onclick: () => applyParse(raw.value),
-      }),
-      splitMessage,
+      h("p", { class: "help", text: "2日参加のときは、もう1日追加できます。次の行が「東2ホール」でも、同じ配置として読みます。" }),
       h("div", { class: "status-row", role: "radiogroup", "aria-label": "参加" }, [
         radio("unset", "未入力"),
         radio("set", "配置を入力"),
         radio("absent", "未参加"),
       ]),
-      field("何日目", daySelect, "1、2、3、4"),
-      field("ホール", hallSelect, "東1〜7、西1〜4、南1〜4"),
-      field("場所", locationInput, "文字と数字。例: G25、イ28、ま03"),
-      field("テーブル", tableSelect, "a、b、ab"),
-      preview,
+      slots[0].root,
+      addSecond,
+      secondWrap,
     ]),
     h("h2", { text: "作者とXのURL" }),
-    field("作者を追加", authorSearch),
+    h("div", { class: "field" }, [
+      h("span", { text: "作者を追加" }),
+      h("small", { class: "help", text: "名前を入力すると候補が出ます。いない名前は、新しく作者として作れます。" }),
+      h("div", { class: "inline-create" }, [
+        authorSearch,
+        h("button", {
+          type: "button",
+          class: "btn secondary",
+          id: "circle-author-add",
+          text: "作者を追加",
+          onclick: () => addFromSearch(),
+        }),
+      ]),
+    ]),
     suggest,
     selected,
     h("div", { class: "form-actions" }, [
@@ -636,12 +633,174 @@ export function mountCircleForm(parent, id) {
     ]),
   );
   parent.append(form);
+  const savedSpaces = Array.isArray(circle?.spaces)
+    ? circle.spaces.filter((space) => space?.status === "set").slice(0, 2)
+    : [];
+  const initialSpaces = savedSpaces.length
+    ? savedSpaces
+    : (circle?.space?.status === "set" ? [circle.space] : []);
+  if (initialSpaces[0]) slots[0].load(initialSpaces[0]);
+  if (initialSpaces[1]) {
+    slots[1].load(initialSpaces[1]);
+    showSecond(true);
+  }
+  const status = circle?.space?.status || "unset";
   setStatus(status === "absent" || status === "set" ? status : "unset", false);
   paintAliases();
   paintSuggest();
   paintSelected();
-  refreshPreview();
   return () => {};
+
+  function makeSlot(prefix) {
+    const raw = h("textarea", {
+      id: `${prefix}-raw`,
+      rows: "2",
+      placeholder: "1日目(火)東7Ｇ25a",
+      autocomplete: "off",
+    });
+    const message = h("p", {
+      id: `${prefix}-message`,
+      class: "help",
+      text: "貼り付けると、下の項目に分かれます。分けたあとも、各項目は直接直せます。",
+    });
+    const daySelect = h("select", { id: `${prefix}-day` });
+    daySelect.append(h("option", { value: "", text: "未選択" }));
+    for (const day of [1, 2, 3, 4]) daySelect.append(h("option", { value: String(day), text: `${day}日目` }));
+    const hallSelect = h("select", { id: `${prefix}-hall` });
+    hallSelect.append(h("option", { value: "", text: "未選択" }));
+    for (const hall of HALLS) hallSelect.append(h("option", { value: hall, text: hall }));
+    const locationInput = h("input", {
+      id: `${prefix}-location`,
+      placeholder: "G25 または イ28",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+    });
+    const tableSelect = h("select", { id: `${prefix}-table` });
+    tableSelect.append(h("option", { value: "", text: "未選択" }));
+    for (const table of ["a", "b", "ab"]) tableSelect.append(h("option", { value: table, text: table }));
+    const preview = h("p", { id: `${prefix}-preview`, class: "space-preview", text: "保存される配置: 未入力" });
+    const slot = {
+      raw,
+      message,
+      daySelect,
+      hallSelect,
+      locationInput,
+      tableSelect,
+      preview,
+      root: null,
+      setLocked(locked) {
+        daySelect.disabled = locked;
+        hallSelect.disabled = locked;
+        locationInput.disabled = locked;
+        tableSelect.disabled = locked;
+      },
+      load(space) {
+        raw.value = space?.source || "";
+        daySelect.value = space?.day ? String(space.day) : "";
+        hallSelect.value = space?.hall || "";
+        locationInput.value = `${space?.block || ""}${space?.number || ""}`;
+        tableSelect.value = space?.table || "";
+      },
+      read() {
+        let block = null;
+        let number = null;
+        let table = tableSelect.value || null;
+        if (locationInput.value.trim()) {
+          const parsed = parseLocation(locationInput.value);
+          if (parsed.error) throw new Error(parsed.error);
+          block = parsed.block;
+          number = parsed.number;
+          if (parsed.table && table && parsed.table !== table) {
+            throw new Error("場所の末尾とテーブル欄が違います。どちらかに揃えてください");
+          }
+          if (parsed.table && !table) table = parsed.table;
+        }
+        const day = daySelect.value ? Number(daySelect.value) : null;
+        const hall = hallSelect.value || null;
+        if (!day && !hall && !block && !number && !table) return null;
+        return {
+          status: "set",
+          day,
+          hall,
+          block,
+          number,
+          table,
+          source: raw.value.trim(),
+        };
+      },
+      updatePreview() {
+        try {
+          const status = form.querySelector('input[name="space-status"]:checked')?.value || "unset";
+          if (status !== "set") {
+            preview.textContent = `保存される配置: ${status === "absent" ? "未参加" : "未入力"}`;
+            preview.classList.remove("warn");
+            return;
+          }
+          const space = slot.read();
+          preview.textContent = `保存される配置: ${formatSpace(space || { status: "unset" })}`;
+          preview.classList.remove("warn");
+        } catch (error) {
+          preview.textContent = error.message;
+          preview.classList.add("warn");
+        }
+      },
+    };
+    raw.addEventListener("paste", (event) => {
+      const text = event.clipboardData?.getData("text");
+      if (!text?.trim()) return;
+      event.preventDefault();
+      raw.value = text.trim();
+      setDirty(true);
+      applyParse(raw.value, slots.indexOf(slot));
+    });
+    for (const control of [daySelect, hallSelect, locationInput, tableSelect]) {
+      control.addEventListener("input", () => {
+        setDirty(true);
+        slot.updatePreview();
+      });
+      control.addEventListener("change", () => {
+        setDirty(true);
+        slot.updatePreview();
+      });
+    }
+    const index = prefix === "space" ? 0 : 1;
+    slot.root = h("div", { class: "space-slot", id: `${prefix}-slot` }, [
+      index === 1 ? h("div", { class: "row-actions" }, [
+        h("button", {
+          type: "button",
+          class: "btn ghost",
+          id: "space2-remove",
+          text: "この日を外す",
+          onclick: () => {
+            slot.load(null);
+            slot.message.textContent = "貼り付けると、下の項目に分かれます。分けたあとも、各項目は直接直せます。";
+            showSecond(false);
+            setDirty(true);
+            slot.updatePreview();
+          },
+        }),
+      ]) : null,
+      field("ウェブカタログの表記", raw, index === 0 ? "例: 1日目(火)東2ト17a" : "2日目があれば、ここに貼ります。"),
+      h("button", {
+        type: "button",
+        class: "btn secondary",
+        id: index === 0 ? "split-space" : "split-space2",
+        text: "この表記を分割する",
+        onclick: () => {
+          setDirty(true);
+          applyParse(raw.value, index);
+        },
+      }),
+      message,
+      field("何日目", daySelect, "1、2、3、4"),
+      field("ホール", hallSelect, "東1〜7、西1〜4、南1〜4"),
+      field("場所", locationInput, "文字と数字。例: G25、イ28、ま03"),
+      field("テーブル", tableSelect, "a、b、ab"),
+      preview,
+    ]);
+    return slot;
+  }
 
   function radio(value, label) {
     return h("label", { class: "check" }, [
