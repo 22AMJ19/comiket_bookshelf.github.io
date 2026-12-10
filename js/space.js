@@ -24,7 +24,7 @@ export const DAY_FILTERS = [
   { id: "2", label: "2日目" },
   { id: "3", label: "3日目" },
   { id: "4", label: "4日目" },
-  { id: "absent", label: "未参加" },
+  { id: "absent", label: "不参加" },
 ];
 
 export const UNSET_FILTERS = [
@@ -214,13 +214,22 @@ export function locationText(space) {
   return `${space.block || ""}${space.number || ""}`;
 }
 
+function visiblePart(value) {
+  const text = String(value ?? "").trim();
+  if (!text || text.toLowerCase() === "null") return "";
+  return text;
+}
+
 export function formatSpace(space) {
   if (!space || !space.status || space.status === "unset") return "未入力";
-  if (space.status === "absent") return "未参加";
-  const place = `${space.block || ""}${space.number || ""}${space.table || ""}`;
+  if (space.status === "absent") return "不参加";
+  const day = [1, 2, 3, 4].includes(Number(space.day)) ? Number(space.day) : null;
+  const hall = HALLS.includes(space.hall) ? space.hall : "";
+  const table = ["a", "b", "ab"].includes(space.table) ? space.table : "";
+  const place = `${visiblePart(space.block)}${visiblePart(space.number)}${table}`;
   const parts = [];
-  if (space.day) parts.push(`${space.day}日目`);
-  if (space.hall) parts.push(space.hall);
+  if (day) parts.push(`${day}日目`);
+  if (hall) parts.push(hall);
   if (place) parts.push(place);
   return parts.join(" ") || "未入力";
 }

@@ -47,13 +47,13 @@ function normalizeSpace(space) {
     return { ...base, source: space?.source || "" };
   }
   if (space.status === "absent") {
-    return { ...base, status: "absent", source: space.source || "未参加" };
+    return { ...base, status: "absent", source: space.source || "不参加" };
   }
   const day = [1, 2, 3, 4].includes(Number(space.day)) ? Number(space.day) : null;
   const hall = HALLS.includes(space.hall) ? space.hall : null;
   const table = ["a", "b", "ab"].includes(space.table) ? space.table : null;
-  const block = space.block ? String(space.block) : null;
-  const number = space.number ? String(space.number) : null;
+  const block = storedText(space.block);
+  const number = storedText(space.number);
   if (!day && !hall && !block && !number && !table) return { ...base, source: space.source || "" };
   return {
     status: "set",
@@ -70,8 +70,18 @@ function byUpdatedDesc(a, b) {
   return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
 }
 
+function storedText(value) {
+  const text = String(value ?? "").trim();
+  if (!text || text.toLowerCase() === "null") return null;
+  return text;
+}
+
+function storedComment(value) {
+  return storedText(value) || "";
+}
+
 function normalizeEventSlot(value) {
-  const comment = String(value?.comment || "").trim();
+  const comment = storedComment(value?.comment);
   const single = normalizeSpace(value?.space);
   const fromList = Array.isArray(value?.spaces)
     ? value.spaces.map(normalizeSpace).filter((space) => space.status === "set").slice(0, 2)
@@ -102,7 +112,7 @@ function cloneEvents(events) {
 
 function legacyPlacement(circle) {
   const space = normalizeSpace(circle.space);
-  const comment = String(circle.comment || "").trim();
+  const comment = storedComment(circle.comment);
   if (space.status === "unset" && !comment) return null;
   return {
     comment,

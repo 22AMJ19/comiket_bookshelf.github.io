@@ -105,8 +105,9 @@ test("テーブルabと先行ゼロを残す", () => {
   });
 });
 
-test("未参加と空欄", () => {
+test("不参加と空欄", () => {
   assert.equal(parseSpace("未参加").status, "absent");
+  assert.equal(parseSpace("不参加").status, "absent");
   assert.equal(parseSpace("  参加しない  ").status, "absent");
   assert.equal(parseSpace("").status, "empty");
   assert.equal(parseSpace("ただのメモ").status, "empty");
@@ -173,8 +174,10 @@ test("場所欄の手入力", () => {
 
 test("表示用の文言", () => {
   assert.equal(formatSpace({ status: "unset" }), "未入力");
-  assert.equal(formatSpace({ status: "absent" }), "未参加");
+  assert.equal(formatSpace({ status: "absent" }), "不参加");
   assert.equal(formatSpace({ status: "set", day: 1, hall: "東7", block: "G", number: "25", table: "a" }), "1日目 東7 G25a");
+  assert.equal(formatSpace({ status: "set", day: 3, hall: "東2", block: "セ", number: "48", table: "b" }), "3日目 東2 セ48b");
+  assert.equal(formatSpace({ status: "set", day: 3, hall: "東2", block: "null", number: null, table: null }), "3日目 東2");
 });
 
 test("何日目か未参加、ホール、未入力を別々に絞り込む", () => {

@@ -182,6 +182,9 @@ async function scenario() {
   includes("詳細の日", "1日目");
   includes("詳細のホール", "東7");
   includes("詳細の場所", "G25a");
+  includes("詳細の配置は1行", "1日目 東7 G25a");
+  if (document.querySelector(".hero-day, .hero-hall, .hero-loc")) failures.push("配置が行に分かれています");
+  if (/\bnull\b/i.test(document.getElementById("view").innerText)) failures.push("サークル詳細に null が出ています");
   includes("詳細のコメント", "朝一で並ぶ");
   includes("詳細の作者", "テスト作者");
   const xLink = [...document.querySelectorAll("a")].find((node) => node.textContent === "@comic_alice");
@@ -270,6 +273,10 @@ async function scenario() {
   expect("未参加ラジオ", document.querySelector('input[name="space-status"]:checked')?.value, "absent");
   document.getElementById("circle-form").requestSubmit();
   if (!await waitFor(() => store.circles.some((circle) => circle.name === "テスト欠席サークル"), "欠席サークルの保存")) return;
+  const absentCircle = store.circles.find((circle) => circle.name === "テスト欠席サークル");
+  show(mountCircleDetail, absentCircle.id);
+  includes("詳細の不参加", "不参加");
+  if (document.getElementById("view").innerText.includes("未参加")) failures.push("詳細に未参加が残っています");
 
   show(mountCircleForm);
   document.getElementById("circle-name").value = "テスト未入力サークル";

@@ -75,7 +75,7 @@ export function mountCircleList(parent) {
   const filters = rememberedFilters(loadPref());
   let query = "";
   const list = h("div", { class: "groups" });
-  const dayFilter = selectFilter("filter-day", "何日目・未参加", DAY_FILTERS, filters.day);
+  const dayFilter = selectFilter("filter-day", "何日目・不参加", DAY_FILTERS, filters.day);
   const hallFilter = selectFilter("filter-hall", "ホール", [
     { id: "all", label: "絞り込まない" },
     ...HALLS.map((hall) => ({ id: hall, label: hall })),
@@ -209,13 +209,8 @@ function spaceHero(space) {
   if (!space || space.status === "unset" || !space.status) {
     return h("p", { class: "hero-empty", text: "配置は未入力です" });
   }
-  if (space.status === "absent") return h("p", { class: "hero-absent", text: "未参加" });
-  const place = `${space.block || ""}${space.number || ""}${space.table || ""}`;
-  return h("div", { class: "hero-space" }, [
-    space.day ? h("p", { class: "hero-day", text: `${space.day}日目` }) : null,
-    space.hall ? h("p", { class: "hero-hall", text: space.hall }) : null,
-    place ? h("p", { class: "hero-loc", text: place }) : null,
-  ]);
+  if (space.status === "absent") return h("p", { class: "hero-absent", text: "不参加" });
+  return h("p", { class: "hero-space", text: formatSpace(space) });
 }
 
 export function mountCircleForm(parent, id) {
@@ -280,7 +275,7 @@ export function mountCircleForm(parent, id) {
   function readPlacement() {
     const status = form.querySelector('input[name="space-status"]:checked')?.value || "unset";
     if (status === "absent") {
-      return { space: { status: "absent", source: slots[0].raw.value.trim() || "未参加" }, spaces: [] };
+      return { space: { status: "absent", source: slots[0].raw.value.trim() || "不参加" }, spaces: [] };
     }
     if (status !== "set") {
       return { space: { status: "unset", source: slots[0].raw.value.trim() }, spaces: [] };
@@ -317,7 +312,7 @@ export function mountCircleForm(parent, id) {
     const absent = parsed.spaces.length === 1 && parsed.spaces[0].status === "absent";
     if (!set.length && absent) {
       setStatus("absent");
-      slots[startIndex].message.textContent = "未参加にしました。";
+      slots[startIndex].message.textContent = "不参加にしました。";
       return;
     }
     if (!set.length) {
@@ -600,7 +595,7 @@ export function mountCircleForm(parent, id) {
       h("div", { class: "status-row", role: "radiogroup", "aria-label": "参加" }, [
         radio("unset", "未入力"),
         radio("set", "配置を入力"),
-        radio("absent", "未参加"),
+        radio("absent", "不参加"),
       ]),
       slots[0].root,
       addSecond,
@@ -733,7 +728,7 @@ export function mountCircleForm(parent, id) {
         try {
           const status = form.querySelector('input[name="space-status"]:checked')?.value || "unset";
           if (status !== "set") {
-            preview.textContent = `保存される配置: ${status === "absent" ? "未参加" : "未入力"}`;
+            preview.textContent = `保存される配置: ${status === "absent" ? "不参加" : "未入力"}`;
             preview.classList.remove("warn");
             return;
           }

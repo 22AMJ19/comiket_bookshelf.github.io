@@ -447,13 +447,13 @@ textarea { min-height: 4.5rem; resize: vertical; }
 .book-title { font-weight: 600; line-height: 1.35; }
 .book-sub { color: var(--muted); font-size: 0.82rem; }
 
-.hero-space { margin: 0.3rem 0 0.8rem; }
-.hero-day { margin: 0; font-size: 1.3rem; }
-.hero-hall { margin: 0; font-size: 1.8rem; line-height: 1.2; }
-.hero-loc { margin: 0; font-size: 2.3rem; letter-spacing: 0.03em; line-height: 1.15; }
-.hero-absent, .hero-empty {
-  margin: 0.4rem 0 0.8rem;
-  font-size: 1.6rem;
+.hero-space,
+.hero-absent,
+.hero-empty {
+  margin: 0.3rem 0 0.8rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.4;
 }
 .hero-absent { color: var(--warn); }
 
